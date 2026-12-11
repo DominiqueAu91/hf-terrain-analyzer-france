@@ -3,16 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>HF terrain analyzer France</title>
+<title>HF Terrain Analyzer - France</title>
 <meta name="description" content="HFTA-grade terrain analysis for HF antennas anywhere in metropolitan France, using IGN RGE ALTI elevation profiles, plus VOACAP-style propagation wheels that include the terrain effect.">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#111214,#eceef0);--mute:light-dark(#5d636b,#9aa1a9);--line:light-dark(#cfd2d6,#33373c);--acc:#ff4f00;--pos:light-dark(#0b6b3a,#4fd08a);--neg:light-dark(#b3261e,#ff7a6e);--flat:light-dark(#7b828a,#8d949b);--terr:light-dark(#c9c3b4,#4a463d)}
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#111214,#eceef0);--mute:light-dark(#5d636b,#9aa1a9);--line:light-dark(#cfd2d6,#33373c);--acc:#ff4f00;--pos:light-dark(#0b6b3a,#4fd08a);--neg:light-dark(#b3261e,#ff7a6e);--flat:light-dark(#7b828a,#8d949b);--terr:light-dark(#c9c3b4,#4a463d);--cherry:light-dark(#c8102e,#ff3b5c)}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Geist,system-ui,sans-serif;overflow-x:clip}
-h1{font-size:clamp(26px,4vw,40px);line-height:1.05;margin:0;font-weight:600;letter-spacing:-.01em}
+h1{font-size:clamp(26px,4vw,40px);line-height:1.05;margin:0;font-weight:700;letter-spacing:-.01em;color:var(--cherry)}
 h2{font-size:20px;margin:0 0 8px;font-weight:600}
 .scroll{overflow-x:auto}
 button,select,input{font:inherit;font-size:16px;color:var(--ink)}
@@ -36,7 +36,7 @@ header p{margin:4px 0 0;color:var(--mute);max-width:70ch}
 #status{font-size:13px;color:var(--mute);text-align:right}
 </style>
 <header><div class="wrap">
- <div><h1>HF terrain analyzer · France</h1>
+ <div><h1>HF Terrain Analyzer - France</h1>
  <p>Pick your QTH, fetch IGN RGE ALTI profiles, and see how the terrain shapes your antenna's elevation pattern toward each DX region, using the HFTA ray-tracing and diffraction engine.</p></div>
  <div id="status">Ready</div>
 </div></header>
@@ -692,7 +692,9 @@ const TG=[
  {k:'AF',n:'Southern Africa',c:'#c2410c',ref:[-26.2,28.05],cities:[[-33.92,18.42],[-1.29,36.82],[-18.88,47.51]]},
  {k:'AS',n:'Asia',c:'#be123c',ref:[39.9,116.4],cities:[[28.61,77.21],[13.75,100.5],[22.32,114.17],[1.35,103.82]]},
  {k:'JA',n:'Japan',c:'#9333ea',ref:[35.68,139.69],cities:[[43.06,141.35],[33.59,130.4]]},
- {k:'VK',n:'VK / ZL',c:'#0891b2',ref:[-33.87,151.21],cities:[[-37.81,144.96],[-31.95,115.86],[-36.85,174.76],[-27.47,153.03]]}];
+ {k:'VK',n:'VK / ZL',c:'#0891b2',ref:[-33.87,151.21],cities:[[-37.81,144.96],[-31.95,115.86],[-36.85,174.76],[-27.47,153.03]]},
+ {k:'JAL',n:'Japan, long path',c:'#6b21a8',lp:1,ref:[35.68,139.69],cities:[[43.06,141.35],[33.59,130.4]]},
+ {k:'VKL',n:'VK / ZL, long path',c:'#155e75',lp:1,ref:[-33.87,151.21],cities:[[-37.81,144.96],[-31.95,115.86],[-36.85,174.76],[-27.47,153.03]]}];
 const REQ={CW:24,SSB:44,FT8:15,RTTY:34};
 const WINS=[['dx','DX, 3–10°',3,10],['low','Low, 1–5°',1,5],['mid','Medium, 8–20°',8,20],['hi','High, 15–30°',15,30]];
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -720,7 +722,8 @@ function fromGrid(g){g=g.trim().toUpperCase();if(!/^[A-R]{2}[0-9]{2}([A-X]{2})?$
 
 /* ---------- targets (depend on QTH) ---------- */
 let TGT=[];
-function buildTargets(){TGT=TG.map(o=>{const r=gc(S.lat,S.lon,o.ref[0],o.ref[1]);const rel=o.cities.concat([o.ref]).map(c=>((gc(S.lat,S.lon,c[0],c[1]).az-r.az+540)%360)-180);
+const CIRC=40030;
+function buildTargets(){TGT=TG.map(o=>{const r0=gc(S.lat,S.lon,o.ref[0],o.ref[1]);const r=o.lp?{d:CIRC-r0.d,az:(r0.az+180)%360}:r0;const rel=o.cities.concat([o.ref]).map(c=>((gc(S.lat,S.lon,c[0],c[1]).az+(o.lp?180:0)-r.az+540)%360)-180);
  const lo=r.az+Math.min(...rel),hi=r.az+Math.max(...rel);const n=Math.max(1,Math.ceil(r.d/4000));
  const a1=hopAngle(r.d/n,300),a2=hopAngle(r.d/(n+1),300);return {...o,az:r.az,dist:r.d,lo,hi,band:[Math.max(1,a1-1),Math.min(34,a2+1)]};});}
 function sectorAz(t){// up to 5 fetched azimuth indices across the sector, plus the central one counted twice
@@ -851,7 +854,7 @@ function kpis(){const i=azIdx(),pa=PAT[S.band];const site=pa&&pa.az[i],flat=pa&&
 function table(){if(!TGT.length)buildTargets();let h=`<thead><tr><th>Region</th><th>Bearing</th><th>Distance</th><th>Angles</th>${BANDS.map((b,i)=>`<th class="${i===S.band?'sel':''}">${b[0]}</th>`).join('')}<th>dBi ${BANDS[S.band][0]}</th></tr></thead><tbody>`;
  for(const t of TGT){const sa=sectorAz(t);h+=`<tr><td><i class="dot" style="background:${t.c}"></i>${esc(t.n)}</td><td>${Math.round((t.lo+360)%360)}–${Math.round((t.hi+360)%360)}°</td><td>${Math.round(t.dist).toLocaleString()} km</td><td>${t.band[0].toFixed(0)}–${t.band[1].toFixed(0)}°</td>`;
   let abs='';BANDS.forEach((b,bi)=>{const p=combine(bi,sa),f=PAT[bi]&&PAT[bi].flat;let c='…';
-   if(p&&f){const d=pavg(p,...t.band)-pavg(f,...t.band);c=`<span class="${d>0.5?'p':d<-0.5?'n':''}">${d>0?'+':''}${d.toFixed(1)}</span>`;if(bi===S.band)abs=pavg(p,...t.band).toFixed(1);}
+   if(p&&f){const d=pavg(p,...t.band)-pavg(f,...t.band);c=d<-20?'<span class="n" title="Blocked by the horizon">≤ −20</span>':`<span class="${d>0.5?'p':d<-0.5?'n':''}">${d>0?'+':''}${d.toFixed(1)}</span>`;if(bi===S.band){const v=pavg(p,...t.band);abs=v<-20?'< −20':v.toFixed(1);}}
    h+=`<td class="${bi===S.band?'sel':''}">${P?c:''}</td>`;});
   h+=`<td>${abs}</td></tr>`;}
  $('tbl').innerHTML=h+'</tbody>';}
@@ -871,7 +874,7 @@ function foF2(lat,lon,utc,dec,ssn,K,A){const chi=zen(lat,lon,utc-1,dec),gm=Math.
  if(gm>55)fo*=0.85;const kx=Math.max(0,K-3);fo*=1-kx*(gm>45?0.07:gm>30?0.03:0.01);if(A>20)fo*=1-Math.min(0.15,(A-20)*0.004);return Math.max(1,fo);}
 const Phi=x=>{const t=1/(1+0.2316419*Math.abs(x)),d=0.3989423*Math.exp(-x*x/2);const p=d*t*(0.3193815+t*(-0.3565638+t*(1.781478+t*(-1.821256+t*1.330274))));return x>0?1-p:p;};
 function noise(f){const env=S.rxn;const mm=env==='q'?53.6-28.6*Math.log10(f):env==='s'?72.5-27.7*Math.log10(f):67.2-27.7*Math.log10(f);return Math.max(mm,52-23*Math.log10(f))-204;}
-function pathCalc(t,f,utc,sp,gain){const D=t.dist,PT=fr=>gcPt(S.lat,S.lon,t.ref[0],t.ref[1],fr),dec=-23.44*Math.cos(2*Math.PI*(doy()+10)/365);
+function pathCalc(t,f,utc,sp,gain){const D=t.dist,PT=fr=>dest(S.lat,S.lon,t.az,fr*D*1000),dec=-23.44*Math.cos(2*Math.PI*(doy()+10)/365);
  const n0=Math.max(1,Math.ceil(D/4000)),hF=320;let best=null;const oval=67-2.5*sp.K;let inOval=0;for(let i=0;i<=20;i++){const q=PT(i/20);if(Math.abs(gmLat(q[0],q[1]))>oval)inOval++;}
  for(let n=n0;n<=n0+1;n++){const dh=D/n,th=hopAngle(dh,hF);if(th<0.3)continue;
   const sinI=6371*Math.cos(th*D2R)/(6371+hF),secI=1/Math.sqrt(1-sinI*sinI),sinD=6371*Math.cos(th*D2R)/(6371+100),secD=Math.min(3.5,1/Math.sqrt(1-sinD*sinD));
@@ -895,7 +898,7 @@ function wheels(){const box=$('wheels');if(!box.children.length)box.innerHTML=TG
  for(const t of TGT){const sa=sectorAz(t),data=[];
   for(let b=0;b<BANDS.length;b++){const p=PAT[b]&&(flat?PAT[b].flat:combine(b,sa));const g=th=>p?p[bin(th)]:0;const row=[];for(let h=0;h<24;h++)row.push(pathCalc(t,BANDS[b][1],h+0.5,sp,g));data.push({row,ok:!!p});}
   WD[t.k]=data;const [x,W,H]=cv('wh'+t.k);const cx=W/2,cy=H/2,R=Math.min(W,H)/2-16,r0=R*0.22,rw=(R-r0)/BANDS.length;
-  x.fillStyle=css('--line');x.beginPath();x.arc(cx,cy,R,0,7);x.arc(cx,cy,r0,0,7,true);x.fill('evenodd');
+  x.fillStyle=css('--line');x.beginPath();x.arc(cx,cy,R,0,2*Math.PI);x.moveTo(cx+r0,cy);x.arc(cx,cy,r0,0,2*Math.PI,true);x.fill('evenodd');
   for(let b=0;b<BANDS.length;b++)for(let h=0;h<24;h++){const v=data[b].row[h].rel,c=ramp(v),a0=(h*15-90)*D2R,a1=((h+1)*15-90)*D2R;
    x.beginPath();x.arc(cx,cy,r0+(b+1)*rw,a0,a1);x.arc(cx,cy,r0+b*rw,a1,a0,true);x.closePath();if(v>0.02){x.fillStyle=`rgba(${c[0]|0},${c[1]|0},${c[2]|0},${Math.max(.3,c[3])})`;x.fill();}
    if(!data[b].ok){x.fillStyle='rgba(128,128,128,.25)';x.fill();}x.strokeStyle=css('--bg');x.lineWidth=.6;x.stroke();}

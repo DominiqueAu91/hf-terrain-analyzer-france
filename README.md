@@ -1,4 +1,4 @@
-# HF terrain analyzer · France
+# HF Terrain Analyzer - France
 
 HFTA-grade terrain analysis for horizontally polarised HF antennas anywhere in metropolitan France. One HTML file, no install.
 
@@ -7,7 +7,7 @@ HFTA-grade terrain analysis for horizontally polarised HF antennas anywhere in m
 - Pick the QTH on an IGN map, or by place name, Maidenhead locator or lat/lon.
 - The page fetches 148-point elevation profiles (IGN RGE ALTI) every 1, 2 or 5 degrees out to 2–8 km, through the Géoplateforme altimetry API (batches of 4,800 points, about one call per second).
 - Each profile runs through a JavaScript port of the HFTA engine (OpenYTWCore from openHFTA): direct and reflected rays, UTD edge diffraction, double diffraction and reflection–diffraction paths.
-- Outputs: terrain gain vs flat ground by azimuth (polar rose and a fan on the map); the elevation pattern and terrain profile for any azimuth; a table of terrain gain per band for eight DX regions; VOACAP-style propagation wheels that include the terrain; `.PRO` export for the original HFTA.
+- Outputs: terrain gain vs flat ground by azimuth (polar rose and a fan on the map); the elevation pattern and terrain profile for any azimuth; a table of terrain gain per band for eight DX regions plus the Japan and VK/ZL long paths; VOACAP-style propagation wheels that include the terrain; `.PRO` export for the original HFTA.
 
 ## Use
 

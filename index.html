@@ -1,0 +1,999 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HF terrain analyzer France</title>
+<meta name="description" content="HFTA-grade terrain analysis for HF antennas anywhere in metropolitan France, using IGN RGE ALTI elevation profiles, plus VOACAP-style propagation wheels that include the terrain effect.">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#111214,#eceef0);--mute:light-dark(#5d636b,#9aa1a9);--line:light-dark(#cfd2d6,#33373c);--acc:#ff4f00;--pos:light-dark(#0b6b3a,#4fd08a);--neg:light-dark(#b3261e,#ff7a6e);--flat:light-dark(#7b828a,#8d949b);--terr:light-dark(#c9c3b4,#4a463d)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Geist,system-ui,sans-serif;overflow-x:clip}
+h1{font-size:clamp(26px,4vw,40px);line-height:1.05;margin:0;font-weight:600;letter-spacing:-.01em}
+h2{font-size:20px;margin:0 0 8px;font-weight:600}
+.scroll{overflow-x:auto}
+button,select,input{font:inherit;font-size:16px;color:var(--ink)}
+button{min-height:40px;padding:6px 14px;border:1px solid var(--ink);background:var(--ink);color:var(--bg);border-radius:6px;cursor:pointer;font-weight:500}
+button.ghost{background:transparent;color:var(--ink);border-color:var(--line)}
+button:disabled{opacity:.45;cursor:default}
+select,input{min-height:40px;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);width:100%}
+input[type=checkbox]{width:auto;min-height:0;accent-color:var(--acc)}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+label{display:block;font-size:13px;color:var(--mute)}
+.wrap{max-width:1400px;margin:0 auto;padding:0 16px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{padding:18px 0 12px;border-bottom:1px solid var(--line)}
+header .wrap{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:end;justify-content:space-between}
+header p{margin:4px 0 0;color:var(--mute);max-width:70ch}
+#status{font-size:13px;color:var(--mute);text-align:right}
+</style>
+<header><div class="wrap">
+ <div><h1>HF terrain analyzer · France</h1>
+ <p>Pick your QTH, fetch IGN RGE ALTI profiles, and see how the terrain shapes your antenna's elevation pattern toward each DX region, using the HFTA ray-tracing and diffraction engine.</p></div>
+ <div id="status">Ready</div>
+</div></header>
+
+<style>
+.top{display:grid;grid-template-columns:330px minmax(0,1fr);gap:16px;padding-top:16px}
+@media(max-width:900px){.top{grid-template-columns:minmax(0,1fr)}}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}
+.ctl{display:grid;gap:10px}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.row4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.hrow label{display:flex;flex-direction:column;gap:2px}
+.ph{display:flex;align-items:center;gap:4px;font-size:12px;color:var(--mute)}
+fieldset{border:0;border-top:1px solid var(--line);margin:4px 0 0;padding:10px 0 0;display:grid;gap:8px}
+legend{font-weight:600;font-size:14px;padding:0 6px 0 0}
+.bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--acc)}
+#map{height:min(62vh,560px);border-radius:10px;border:1px solid var(--line);background:var(--card)}
+.maptools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;font-size:13px;color:var(--mute)}
+.maptools select{width:auto}
+.hint{font-size:13px;color:var(--mute);margin:0}
+.leaflet-container{font:inherit}
+.azlab{background:transparent;border:0;box-shadow:none;font-weight:600;font-size:12px}
+</style>
+<main class="wrap">
+<section class="top">
+ <div class="panel ctl" id="ctl">
+  <div>
+   <label for="q">Find a place or enter a locator / lat, lon</label>
+   <div style="display:flex;gap:6px"><input id="q" placeholder="Clermont-Ferrand, JN15mt, 45.77 3.09"><button class="ghost" id="qb" type="button">Go</button></div>
+  </div>
+  <div class="row2"><label>Latitude<input id="lat" inputmode="decimal"></label><label>Longitude<input id="lon" inputmode="decimal"></label></div>
+  <p class="hint" id="qthInfo">Click the map to place the antenna.</p>
+  <fieldset><legend>Antenna</legend>
+   <label>Type<select id="ant"></select></label>
+   <div class="row4 hrow" id="hts"></div>
+   <p class="hint">Heights above ground in metres. Up to four stacked antennas; tick 180° to feed one out of phase.</p>
+   <label>Ground<select id="soil"></select></label>
+  </fieldset>
+  <fieldset><legend>Terrain profiles</legend>
+   <div class="row2"><label>Radius<select id="rad"><option value="2000">2 km</option><option value="3000">3 km</option><option value="4400" selected>4.4 km</option><option value="6000">6 km</option><option value="8000">8 km</option></select></label>
+   <label>Azimuth step<select id="step"><option value="1">1°</option><option value="2" selected>2°</option><option value="5">5°</option></select></label></div>
+   <button id="go" type="button">Fetch terrain and analyze</button>
+   <div class="bar" aria-hidden="true"><i id="prog"></i></div>
+   <p class="hint" id="progTxt">148 points per profile, as HFTA. The IGN service allows about one batch per second.</p>
+  </fieldset>
+ </div>
+ <div>
+  <div id="map" role="application" aria-label="Map: click to place the antenna"></div>
+  <div class="maptools">
+   <label style="display:flex;gap:6px;align-items:center">Background <select id="bg"><option value="plan">IGN Plan</option><option value="ortho">Aerial photo</option><option value="relief">Shaded relief</option></select></label>
+   <label style="display:flex;gap:6px;align-items:center">Overlay <select id="ovl"><option value="on">Terrain gain fan</option><option value="off">None</option></select></label>
+   <span>Fan colour: terrain gain vs flat ground in the chosen angle window. Click inside the fan to pick an azimuth.</span>
+  </div>
+ </div>
+</section>
+
+<style>
+.res{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:16px;margin-top:16px}
+@media(max-width:900px){.res{grid-template-columns:minmax(0,1fr)}}
+.res .panel{display:flex;flex-direction:column;gap:8px}
+.cv{width:100%;display:block}
+#rose{aspect-ratio:1/1;max-height:460px;cursor:crosshair}
+#pat{height:280px}#prof{height:170px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--mute);align-items:center}
+.sw{display:inline-block;width:18px;height:3px;vertical-align:middle;margin-right:4px}
+.big{font-size:32px;font-weight:600;line-height:1}
+.kpis{display:flex;gap:22px;flex-wrap:wrap}
+.kpis div span{display:block;font-size:13px;color:var(--mute)}
+.ctlrow{display:flex;gap:8px;flex-wrap:wrap;align-items:end}.ctlrow label{flex:1 1 140px}
+</style>
+<section class="res">
+ <div class="panel">
+  <h2 id="roseTitle">Terrain gain by azimuth</h2>
+  <div class="ctlrow">
+   <label>Band<select id="band"></select></label>
+   <label>Angle window<select id="win"></select></label>
+  </div>
+  <canvas id="rose" class="cv" aria-label="Polar plot of terrain gain by azimuth"></canvas>
+  <div class="legend"><span><i class="sw" style="background:var(--pos);height:8px"></i>Terrain helps</span><span><i class="sw" style="background:var(--neg);height:8px"></i>Terrain hurts</span><span>Ring = 0 dB (flat ground). Click to choose an azimuth.</span></div>
+ </div>
+ <div class="panel">
+  <h2 id="azTitle">Elevation pattern</h2>
+  <div class="kpis" id="kpis"></div>
+  <canvas id="pat" class="cv" aria-label="Elevation pattern at the selected azimuth"></canvas>
+  <div class="legend"><span><i class="sw" style="background:var(--acc)"></i>This site (HFTA)</span><span><i class="sw" style="background:var(--flat)"></i>Same antenna over flat ground</span><span><i class="sw" style="background:light-dark(#0b5d6333,#4fb3bb44);height:10px"></i>Takeoff angles of DX regions in this direction</span></div>
+  <canvas id="prof" class="cv" aria-label="Terrain profile at the selected azimuth"></canvas>
+  <div class="ctlrow"><label>Azimuth<input id="azIn" type="number" min="0" max="359" step="1"></label>
+   <label>.PRO file prefix<input id="pfx" value="QTH" maxlength="5"></label>
+   <button class="ghost" id="dlPro" type="button">Download .PRO for HFTA</button></div>
+ </div>
+</section>
+
+<style>
+.tbl{margin-top:16px}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap;font-size:14px}
+th{font-weight:600;color:var(--mute);font-size:13px}
+th:first-child,td:first-child{text-align:left}
+td.sel,th.sel{background:light-dark(#ff4f0014,#ff4f0022)}
+.p{color:var(--pos);font-weight:600}.n{color:var(--neg);font-weight:600}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:middle}
+</style>
+<section class="panel tbl">
+ <h2 id="tblTitle">DX regions: terrain gain over flat ground, dB</h2>
+ <p class="hint">Power average over each region's bearing sector and takeoff-angle band (one or two F2 hops). The highlighted column is the band shown above; "dBi" is the site's absolute gain there.</p>
+ <div class="scroll"><table id="tbl"></table></div>
+</section>
+
+<style>
+.wx{margin-top:16px}
+.wxc{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;align-items:end}
+.wheels{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px;margin-top:12px}
+.wh{border:1px solid var(--line);border-radius:10px;padding:8px;background:var(--bg)}
+.wh .nm{font-weight:600}.wh canvas{width:100%;aspect-ratio:1/1;display:block}
+.wh .now{font-size:12px;color:var(--mute);min-height:2.4em}
+#tip{position:fixed;display:none;z-index:2000;background:var(--ink);color:var(--bg);padding:6px 9px;border-radius:6px;font-size:12px;white-space:pre;pointer-events:none}
+</style>
+<section class="panel wx">
+ <h2>Propagation wheels with this terrain</h2>
+ <p class="hint">Inner ring 80 m, outer ring 10 m; 00 UTC at the top. Colour = estimated reliability. A simplified VOACAP-style model, not VOACAP itself: use it to compare terrain and antennas, then confirm with VOACAP.</p>
+ <div class="wxc">
+  <label>Power, W<input id="pwr" type="number" min="1" max="2000" value="100"></label>
+  <label>Mode<select id="mode"><option>CW</option><option>SSB</option><option>FT8</option><option>RTTY</option></select></label>
+  <label>RX noise (far end)<select id="rxn"><option value="q">Quiet rural</option><option value="r" selected>Rural</option><option value="s">Residential</option></select></label>
+  <label>Date<input id="date" type="date"></label>
+  <label>SFI<input id="sfi" type="number" min="60" max="350" value="150"></label>
+  <label>K<input id="kidx" type="number" min="0" max="9" step="0.33" value="2"></label>
+  <label>A<input id="aidx" type="number" min="0" max="400" value="8"></label>
+  <label style="display:flex;gap:6px;align-items:center;color:var(--ink)"><input type="checkbox" id="flatW"> Flat ground instead</label>
+  <button class="ghost" id="noaa" type="button">Update from NOAA</button>
+ </div>
+ <p class="hint" id="swStat"></p>
+ <div class="wheels" id="wheels"></div>
+</section>
+<div id="tip"></div>
+
+<style>
+.about{margin:16px 0 40px;display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+.about h3{margin:0 0 6px;font-size:16px}.about p{margin:0 0 8px;font-size:14px}
+</style>
+<section class="about">
+ <div class="panel"><h3>Terrain engine</h3>
+ <p>A JavaScript port of OpenYTWCore, the open-source reimplementation of N6BV's HFTA core (openHFTA, RioDXGroup, 0BSD). Direct and reflected rays (horizontal Fresnel coefficients), single and double edge diffraction with the Kouyoumjian–Pathak UTD coefficient, reflection–diffraction paths, λ/8 profile thinning and the 5-bin output smoothing are kept as in HFTA. On the 80 openHFTA test profiles × 6 antenna/band cases, the port matches the Fortran build to within 0.002 dB.</p>
+ <p>HFTA's line-of-sight decisions are sensitive to rounding at the millimetre level, so the port deliberately runs in single precision like the original. Running it in double precision moves some angles by several dB, which shows how fragile the method is near grazing paths.</p></div>
+ <div class="panel"><h3>Limits</h3>
+ <p>Horizontal polarisation only (HFTA's scope): no verticals. One azimuthal cut per direction (2-D), one ground type for the whole profile, no Earth curvature, terrain beyond the profile radius ignored. Antenna patterns are HFTA's built-in elevation templates; the Yagi is assumed to point along each azimuth analysed. Valid roughly 3–30 MHz.</p>
+ <p>Takeoff-angle bands come from simple F2 hop geometry, not from the ARRL angle-of-arrival statistics HFTA uses for its figure of merit.</p></div>
+ <div class="panel"><h3>Data and credits</h3>
+ <p>Elevation: IGN RGE ALTI via the Géoplateforme altimetry API, loaded live (Licence Ouverte Etalab 2.0). Maps: IGN Plan, BD ORTHO, shaded relief. Source: IGN – Géoplateforme. Space weather: NOAA SWPC.</p>
+ <p>Propagation model adapted from Chichijima DX Site Analyzer, © 2026 DS1TUW and contributors, MIT licence. Map library: Leaflet. HFTA by R. Dean Straw, N6BV (SK).</p></div>
+</section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script id="coreSrc" type="text/plain">// hfta_core.js — JavaScript port of the OpenYTWCore terrain engine (openHFTA, 0BSD),
+// itself a reimplementation of N6BV's HFTA core. Structure, constants, path families and
+// quirks are kept as in the Fortran so results can be checked against openHFTA.
+// Units inside the core: feet, MHz, radians (as in the original).
+//
+// hftaCore(dgFt, hgFt, hantFt, fMHz, epsr, sigma, antType, diffDisable, phases, f32)
+//   dgFt, hgFt : profile distance/height in feet, JS arrays starting at distance 0 (max 148 pts)
+//   hantFt     : up to 4 antenna heights above the first profile point (feet); 0 = unused
+//   antType    : 1=Dipole 2=2el 3=3el 4=4el 5=5el 6=6el 7=8el
+//   phases     : array of 4 values, 1 = 0 deg, -1 = 180 deg
+//   f32        : true -> round every assignment to float32 (to mimic the Fortran REAL*4 build)
+// returns Float64Array(140): pattern in dBi at 0.25..35.0 deg (0.25 deg steps)
+(function (root) {
+'use strict';
+
+function hftaCore(dgIn, hgIn, hantIn, FREQ_IN, EPSR_IN, SIG_IN, antType, diffDisable, phasesIn, f32, dbg) {
+  dbg = dbg || {};
+  const r = f32 ? Math.fround : (x) => x;
+  const PI = r(3.141593), TWO_PI = r(PI * 2), UTD_TH = r(0.1), DEG2RAD = r(PI / 180), HALF_PI = r(PI / 2);
+  const PI_ATN = r(3.1415927);
+  const C001 = r(0.001), C01 = r(0.01), C1 = r(0.1), C0044 = r(0.0044), C05 = r(0.05);
+  const nint = (x) => (x >= 0 ? Math.floor(x + 0.5) : -Math.floor(-x + 0.5));
+  const itrunc = Math.trunc;
+
+  function ATN4(X, Y) {
+    X = r(X); Y = r(Y);
+    if (X === 0) { if (Y !== 0) return r(PI_ATN * 0.5 * Y / Math.abs(Y)); return 0; }
+    let a = r(Math.atan(Y / X));
+    if (a < 0) { if (X < 0) return r(PI_ATN + a); }
+    else { if (X + Y < 0) return r(a - PI_ATN); }
+    return a;
+  }
+
+  // ---------------- inputs (Fortran 0:150 arrays, data from index 1) ----------------
+  const DG0 = new Float64Array(152), HG0 = new Float64Array(152);
+  const nIn = Math.min(dgIn.length, 148);
+  for (let i = 0; i < nIn; i++) { DG0[i + 1] = r(dgIn[i]); HG0[i + 1] = r(hgIn[i]); }
+  const Habs = [0, r(Math.abs(hantIn[0] || 0)), r(Math.abs(hantIn[1] || 0)), r(Math.abs(hantIn[2] || 0)), r(Math.abs(hantIn[3] || 0))];
+  const AntPhase = [phasesIn[0] || 1, phasesIn[1] || 1, phasesIn[2] || 1, phasesIn[3] || 1];
+  const FREQ = r(FREQ_IN), EPSR = r(EPSR_IN), SIGC = r(SIG_IN);
+
+  let BW = 90, GF = 1.281;
+  switch (antType) {
+    case 1: BW = 90; GF = 1.281; break; case 2: BW = 70; GF = 1.884; break;
+    case 3: BW = 65; GF = 2.239; break; case 4: BW = 60; GF = 2.661; break;
+    case 5: BW = 55; GF = 2.985; break; case 6: BW = 50; GF = 3.548; break;
+    case 7: BW = 45; GF = 3.981; break;
+  }
+  GF = r(GF);
+  const LAMBDA_FT = r(983.5712 / FREQ), k = r((PI * 2) / LAMBDA_FT), L8 = r(LAMBDA_FT * 0.125);
+  const NORM = r(60 / BW);
+
+  // ---------------- FRESNEL (horizontal pol.) ----------------
+  function FRESNEL(ang, ampIn, phIn) {
+    const a = Math.abs(ang);
+    const emc = r(EPSR - Math.cos(a) * Math.cos(a));
+    const eim = r(-((SIGC * 18000) / FREQ));
+    const sm = r(Math.sqrt(Math.sqrt(eim * eim + emc * emc)));
+    const ph2 = r(ATN4(emc, eim) / 2);
+    const nr = r(Math.sin(a) - Math.cos(ph2) * sm), ni = r(-(Math.sin(ph2) * sm));
+    const na = r(Math.sqrt(ni * ni + nr * nr)), narg = ATN4(nr, ni);
+    const dr = r(Math.cos(ph2) * sm + Math.sin(a)), di = r(Math.sin(ph2) * sm);
+    const da = r(Math.sqrt(dr * dr + di * di)), darg = ATN4(dr, di);
+    return [r(r(na / da) * ampIn), r(r(narg - darg) + phIn)];
+  }
+
+  // ---------------- FFCT / WD / YUTD ----------------
+  const TB = [0, 0.3, 0.5, 0.69999999, 1.0, 1.5, 2.3, 4.0, 5.5].map(r);
+  const TLr = [0, 0, 0.5195, 0.3355, 0.2187, 0.127, 0.0638, 0.024599999, 0.0093].map(r);
+  const TLi = [0, 0, 0.0024999999, -0.065499999, -0.0757, -0.068, -0.0506, -0.0296, -0.0163].map(r);
+  const THr = [0, 0.5729, 0.6768, 0.7439, 0.80949998, 0.873, 0.924, 0.96579999, 0.9797].map(r);
+  const THi = [0, 0.26769999, 0.2682, 0.2549, 0.2322, 0.1982, 0.1577, 0.1073, 0.0828].map(r);
+  function FFCT(X) {
+    const xa = Math.abs(X); let re, im;
+    if (xa <= 5.5) {
+      if (xa <= 0.3) {
+        const c = Math.cos(xa), s = Math.sin(xa);
+        const pr = 1.253 * Math.sqrt(xa) - 0.6667 * xa * xa, pi = 1.253 * Math.sqrt(xa) - 2.0 * xa;
+        re = r(c * pr - s * pi); im = r(c * pi + s * pr);
+      } else {
+        let idx = 2; for (; idx <= 7; idx++) { if (xa < TB[idx]) break; }
+        const d = xa - TB[idx]; re = r(d * TLr[idx] + THr[idx]); im = r(d * TLi[idx] + THi[idx]);
+      }
+    } else { re = r(-(0.75 / xa) / xa + 1.0); im = r(0.5 / xa); }
+    if (X < 0) im = -im;
+    return [re, im];
+  }
+  const WDc = r(0.056269769), INV2PI = r(0.15915494);
+  const T4r = new Float64Array(5), T4i = new Float64Array(5);
+  function WD(L, PHR, PhiP, n) {
+    if (n - 0.5 >= r(0.001)) {
+      const TPL = r(TWO_PI * L), INVn = r(1 / n);
+      let psi = r(PHR - PhiP);
+      const sr = r(-WDc / n), si = r(WDc / n); // WD_const/(n*1)
+      let parity = 1, t = 0;
+      for (;;) {
+        for (;;) {
+          t++;
+          const frac = r((psi * INV2PI + parity * 0.5) * INVn);
+          const N = itrunc((frac < 0 ? -0.5 : 0.5) + frac);
+          const delta = r(N * TWO_PI * n - psi);
+          const apm = r(Math.cos(delta * 0.5) * Math.cos(delta * 0.5) * 2);
+          const X = r(apm * TPL);
+          const ps = r(psi * parity + PI);
+          let wr = 0, wi = 0;
+          if (Math.abs(X) >= 1e-10) {
+            const F = FFCT(X), tn = Math.tan(ps * 0.5 * INVn);
+            wr = r(F[0] / tn); wi = r(F[1] / tn);
+          } else {
+            if (Math.abs(Math.cos(ps * 0.5 * INVn)) >= 0.001) {
+              const sg = (ps < 0 ? -1 : 1) * Math.sqrt(TPL);
+              let ar = r(sg * 1.7725), ai = r(sg * 1.7725);
+              const q = (PI - delta * parity) * TPL; // times (0,2j)
+              ar = r(n * ar); ai = r(n * (ai - 2 * q));
+              wr = ar; wi = ai;
+            }
+          }
+          parity = -parity;
+          T4r[t] = r(sr * wr - si * wi); T4i[t] = r(sr * wi + si * wr);
+          if (parity >= 0) break;
+        }
+        psi = r(PHR + PhiP);
+        if (t > 3) break;
+      }
+    } else { for (let t = 1; t <= 4; t++) { T4r[t] = 0; T4i[t] = 0; } }
+  }
+  function YUTD(L, PhiP, Incl, PHR) {
+    const LN = r(983.84998 / FREQ), n = r(2 - Incl / PI);
+    WD(L, PHR, PhiP, n);
+    let sr = r((T4r[1] + T4r[2]) - (T4r[3] + T4r[4])), si = r((T4i[1] + T4i[2]) - (T4i[3] + T4i[4]));
+    const sc = Math.sqrt(LN) / Math.sqrt(LN * L);
+    sr = r(sr * sc); si = r(si * sc);
+    let mag = r(Math.hypot(sr, si));
+    if (PhiP <= DEG2RAD * 10) mag = r(mag / 2);
+    return [mag, ATN4(sr, si)];
+  }
+  function ANGIN(S1, S2, Inc) {
+    const Incl = S1 < 0 ? r(Math.abs(S1) + PI + S2) : r(PI - Math.abs(S1) + S2);
+    const PhiP = r(S1 - Inc);
+    const PHR = r(TWO_PI - Incl - DEG2RAD * 0.25);
+    const st = S2 > S1 ? r(TWO_PI - Incl - DEG2RAD * 30) : r(PI - PhiP - DEG2RAD * 10);
+    const NSteps = itrunc(4 * Math.abs(PHR / DEG2RAD - st / DEG2RAD));
+    return [Incl, PhiP, PHR, NSteps];
+  }
+  function ANGHORIZ(S, P) { return S < 0 ? r(PI - (Math.abs(S) + P)) : r(PI - (P - Math.abs(S))); }
+
+  // ---------------- working profile ----------------
+  const DG = new Float64Array(152), HG = new Float64Array(152);
+  let ScanIdx;
+  for (ScanIdx = 2; ScanIdx <= 150; ScanIdx++) if (DG0[ScanIdx] === 0) break;
+  let LastPointIdx = ScanIdx - 1, KeepIdx = 2;
+  DG[1] = DG0[1]; HG[1] = HG0[1]; DG[2] = DG0[2]; HG[2] = HG0[2];
+  if (DG[LastPointIdx] <= 99999) { LastPointIdx = ScanIdx; DG0[ScanIdx] = 100000; HG0[LastPointIdx] = HG0[LastPointIdx - 1]; }
+  for (let M = 2; M <= LastPointIdx + 1; M++) {
+    if (M + 1 <= LastPointIdx) {
+      if (L8 <= Math.abs(HG0[M] - HG[KeepIdx])) { KeepIdx++; DG[KeepIdx] = DG0[M]; HG[KeepIdx] = HG0[M]; }
+    }
+  }
+  HG[KeepIdx + 1] = HG0[LastPointIdx]; DG[KeepIdx + 1] = DG0[LastPointIdx];
+  const NPS = KeepIdx + 1;
+
+  // ---------------- elements ----------------
+  let NE;
+  if (Habs[2] === 0 && Habs[3] === 0 && Habs[4] === 0) NE = 1;
+  else if (Habs[2] !== 0 && Habs[3] === 0 && Habs[4] === 0) NE = 2;
+  else if (Habs[3] !== 0 && Habs[4] === 0) NE = 3; else NE = 4;
+  const SCALE = r(GF * r(1 / Math.sqrt(NE)));
+
+  const Ego_r = new Float64Array(182), Ego_i = new Float64Array(182);
+  const Ed_r = new Float64Array(182), Ed_i = new Float64Array(182);
+  const IsDiff = new Int8Array(202), DiffPtIdx = new Int32Array(202);
+  const DiffPh0 = [null, new Float64Array(202), new Float64Array(202), new Float64Array(202), new Float64Array(202)];
+  const FAngle = [null, new Float64Array(202), new Float64Array(202), new Float64Array(202), new Float64Array(202)];
+  const OFF = 220;
+  const RayH = new Float64Array(401), ElemAmp = [null, new Float64Array(401), new Float64Array(401), new Float64Array(401), new Float64Array(401)];
+  const ElemPh = [null, new Float64Array(401), new Float64Array(401), new Float64Array(401), new Float64Array(401)];
+
+  // ---------------- REFL ----------------
+  // st: {ReflAmp} carries the caller's by-reference variable (unchanged when no segment is traced)
+  function REFL(I0, I1, A0, H0, FinalPhase, ReflAmpPrev) {
+    let MadeItOut = false, MadeHit = false, RayHeight = 0, RayAngle = A0, Ph = FinalPhase, Hc = H0, Tot = 0, ReflAmp = ReflAmpPrev;
+    for (let I = I0 + 1; I <= I1; I++) {
+      RayHeight = r(Math.tan(RayAngle) * (DG[I] - DG[I - 1]) + Hc);
+      if (RayHeight + C001 > HG[I]) {
+        const sl = r((DG[I] - DG[I - 1]) / Math.cos(RayAngle));
+        Tot = r(sl + Tot); Ph = r(sl * k + Ph); ReflAmp = 1;
+      } else {
+        const ss = (DG[I] - DG[I - 1] === 0) ? 0 : r((HG[I] - HG[I - 1]) / (DG[I] - DG[I - 1]));
+        const al = r((Hc - HG[I - 1]) / (ss - Math.tan(RayAngle)));
+        let sl = r(al / Math.cos(RayAngle));
+        Ph = r(sl * k + Ph);
+        const rpd = r(al + DG[I - 1]); Tot = r(rpd + Tot);
+        const rph = r(ss * al + HG[I - 1]);
+        const sa = ATN4(DG[I] - DG[I - 1], HG[I] - HG[I - 1]);
+        RayAngle = r(sa * 2 - RayAngle);
+        if (Math.abs(RayAngle) >= HALF_PI) { RayAngle = -HALF_PI; MadeItOut = false; break; }
+        sl = r((DG[I] - DG[I - 1] - al) / Math.cos(RayAngle));
+        RayHeight = r(Math.sin(RayAngle) * sl + rph);
+        Tot = r(sl + Tot); Ph = r(sl * k + Ph);
+        const fr = FRESNEL(RayAngle, 1, Ph); ReflAmp = fr[0]; Ph = fr[1];
+      }
+      if (I1 === I && HG[I1] + C01 < RayHeight) MadeItOut = true;
+      if (I1 === I && Math.abs(RayHeight - HG[I1]) < C01 && !MadeItOut) MadeHit = true;
+      Hc = RayHeight;
+    }
+    return { ReflAmp, Ph, RayHeight, RayAngle, Tot, MadeItOut, MadeHit };
+  }
+
+  function addDiff(idx, ph, amp) { Ed_r[idx] = r(Ed_r[idx] + Math.cos(ph) * amp); Ed_i[idx] = r(Ed_i[idx] + Math.sin(ph) * amp); }
+
+  // shared locals (Fortran routine-scope variables)
+  let ReflAmp = 0, HtRay = 0, TotSlantFt = 0, Slpe1 = 0, Slpe2 = 0;
+
+  // ---------------- diffraction: edge detection + single edge ----------------
+  if (diffDisable !== 1) {
+    let ND = 0;
+    for (let M = 1; M <= NPS; M++) {
+      if (M > 1 && NPS >= M + 1) {
+        const A1 = r(ATN4(DG[M] - DG[M - 1], HG[M] - HG[M - 1]) / DEG2RAD);
+        const A2 = r(ATN4(DG[M + 1] - DG[M], HG[M + 1] - HG[M]) / DEG2RAD);
+        const SegLen = r(Math.sqrt((HG[M + 1] - HG[M]) * (HG[M + 1] - HG[M]) + (DG[M + 1] - DG[M]) * (DG[M + 1] - DG[M])));
+        if (Math.abs(A2 - A1) > DEG2RAD * 0.5 && SegLen > LAMBDA_FT * C01 && M > 1) {
+          if (DG[M] < 9999 || SegLen / LAMBDA_FT <= 20 || A1 !== 0 || A2 !== 0) {
+            IsDiff[M] = 1; ND++; DiffPtIdx[ND] = M;
+          }
+          elemLoop:
+          for (let E = 1; E <= NE; E++) {
+            const LA = ATN4(DG[M], HG[M] - (HG[1] + Habs[E]));
+            let Hc = r(HG[1] + Habs[E]);
+            for (let S = 1; S <= M; S++) {
+              HtRay = r(Hc + Math.tan(LA) * (DG[S] - DG[S - 1]));
+              if (HtRay + C001 < HG[S]) continue elemLoop;
+              Hc = HtRay;
+            }
+            let PhaseToM = 0;
+            if (AntPhase[E - 1] === -1) PhaseToM = r((DG[M] / Math.cos(LA)) * k + PI);
+            else if (AntPhase[E - 1] === 1) PhaseToM = r((DG[M] / Math.cos(LA)) * k);
+            const AEDW = r((DG[M] / Math.cos(LA)) / LAMBDA_FT);
+            FAngle[E][M] = LA; DiffPh0[E][M] = PhaseToM;
+            const EG = r(Math.cos(LA * NORM) * SCALE);
+            Slpe1 = ATN4(DG[M] - DG[M - 1], HG[M] - HG[M - 1]);
+            Slpe2 = ATN4(DG[M + 1] - DG[M], HG[M + 1] - HG[M]);
+            let [Incl, PhiP, PHR, NSteps] = ANGIN(Slpe1, Slpe2, LA);
+            const step = r(-(DEG2RAD * 0.25));
+            for (let s = 1; s <= NSteps; s++) {
+              PHR = r(step + PHR);
+              const [mag, uph] = YUTD(AEDW, PhiP, Incl, PHR);
+              if (mag >= UTD_TH) {
+                let OF = r(mag * EG);
+                const PW = r(PhaseToM - uph);
+                const PHRF = ANGHORIZ(Slpe1, PHR);
+                if (PHRF <= HALF_PI) {
+                  const o = REFL(M, NPS, PHRF, HG[M], PW, ReflAmp);
+                  ReflAmp = o.ReflAmp; HtRay = o.RayHeight; TotSlantFt = o.Tot;
+                  OF = r(ReflAmp * OF);
+                  if (o.MadeItOut) {
+                    const AI = nint(r((o.RayAngle * 4) / DEG2RAD));
+                    if (0 <= o.RayAngle && o.RayAngle <= DEG2RAD * 35) {
+                      const FP = r(o.Ph - k * HtRay * Math.sin((AI * DEG2RAD) / 4));
+                      addDiff(AI, FP, OF);
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+        if (NPS - 2 < M) break;
+      }
+    }
+
+    // ---------------- DIFFDIFF ----------------
+    if (!dbg.noDD) for (let E = 1; E <= NE; E++) {
+      for (let e1 = 1; e1 <= ND; e1++) {
+        for (let e2 = e1 + 1; e2 <= ND; e2++) {
+          const P1 = DiffPtIdx[e1], P2 = DiffPtIdx[e2];
+          if (P2 - P1 === 1) continue;
+          const E12 = ATN4(DG[P2] - DG[P1], HG[P2] - HG[P1]);
+          if (DiffPh0[E][P1] > 0) {
+            const t = REFL(P1, P2, E12, HG[P1], 0, ReflAmp);
+            ReflAmp = t.ReflAmp;
+            const Sl12 = t.Tot;
+            if (t.MadeHit) {
+              const EG = r(Math.cos(NORM * FAngle[E][P1]) * SCALE);
+              const s1a = ATN4(DG[P1] - DG[P1 - 1], HG[P1] - HG[P1 - 1]);
+              const s2a = ATN4(DG[P1 + 1] - DG[P1], HG[P1 + 1] - HG[P1]);
+              let [Inc1, PhiP1] = ANGIN(s1a, s2a, FAngle[E][P1]);
+              let PHR1 = s1a < 0 ? r(PI - E12 - Math.abs(s1a)) : r(Math.abs(s1a) + PI - E12);
+              const L1 = r(r(DiffPh0[E][P1] / k) / LAMBDA_FT);
+              const [m1, p1] = YUTD(L1, PhiP1, Inc1, PHR1);
+              const A1 = r(m1 * EG);
+              const PA1 = r(DiffPh0[E][P1] - p1);
+              const s1b = ATN4(DG[P2] - DG[P2 - 1], HG[P2] - HG[P2 - 1]);
+              const s2b = ATN4(DG[P2 + 1] - DG[P2], HG[P2 + 1] - HG[P2]);
+              let [Inc2, PhiP2, PHR2, NS2] = ANGIN(s1b, s2b, E12);
+              const step = r(-(DEG2RAD * 0.25));
+              const L12 = r(Sl12 / LAMBDA_FT);
+              for (let s = 1; s <= NS2; s++) {
+                PHR2 = r(step + PHR2);
+                const [m2, p2] = YUTD(L12, PhiP2, Inc2, PHR2);
+                const PAE2 = r(k * Sl12 + PA1 - p2);
+                if (m2 >= UTD_TH) {
+                  const AA = r(m2 * A1);
+                  const PHRF2 = ANGHORIZ(s1b, PHR2);
+                  const o = REFL(P2, NPS, PHRF2, HG[P2], PAE2, ReflAmp);
+                  ReflAmp = o.ReflAmp;
+                  const OF2 = r(ReflAmp * AA);
+                  if (o.MadeItOut) {
+                    const AI = nint(r((o.RayAngle * 4) / DEG2RAD));
+                    if (o.RayAngle <= DEG2RAD * 35 && o.RayAngle >= 0 && m2 > UTD_TH) {
+                      const FP = r(o.Ph - k * o.RayHeight * Math.sin((AI * DEG2RAD) / 4));
+                      addDiff(AI, FP, OF2);
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    // DRD is gated off (ProcessFlag = 1) in HFTA GUI runs: not ported.
+  }
+
+  // ---------------- GO sweep with reflection-diffraction ----------------
+  let ReflPhase = 0, PhaseWork = 0, ReflGainSaved = 0;
+  for (let E = 1; E <= NE; E++) {
+    let RDHitIdx = 1;
+    launch:
+    for (let L = -220; L <= 140; L++) {
+      const Li = L + OFF;
+      let AOR = r((L * DEG2RAD) / 4);
+      let RHC = r(HG[1] + Habs[E]);
+      ElemAmp[E][Li] = r(Math.cos(AOR * NORM) * SCALE);
+      ElemPh[E][Li] = AntPhase[E - 1] === 1 ? 0 : PI;
+      segLoop:
+      for (let M = 2; M <= NPS; M++) {
+        let FoundRD = 0;
+        RayH[Li] = r(Math.tan(AOR) * (DG[M] - DG[M - 1]) + RHC);
+        if (RayH[Li] > HG[M]) {
+          const sl = r((DG[M] - DG[M - 1]) / Math.cos(AOR));
+          ElemPh[E][Li] = r(ElemPh[E][Li] + k * sl);
+        } else {
+          const SS = r((HG[M] - HG[M - 1]) / (DG[M] - DG[M - 1]));
+          const RO = r((RHC - HG[M - 1]) / (SS - Math.tan(AOR)));
+          let sl = r(RO / Math.cos(AOR));
+          ElemPh[E][Li] = r(ElemPh[E][Li] + k * sl);
+          const RPH = r(SS * RO + HG[M - 1]);
+          const SA = ATN4(DG[M] - DG[M - 1], HG[M] - HG[M - 1]);
+          AOR = r(SA * 2 - AOR);
+          if (AOR >= HALF_PI) { AOR = r(-(DEG2RAD * 90)); break segLoop; }
+          sl = r((DG[M] - DG[M - 1] - RO) / Math.cos(AOR));
+          RayH[Li] = r(Math.sin(AOR) * sl + RPH);
+          PhaseWork = r(k * sl + ElemPh[E][Li]);
+          const fr = FRESNEL(AOR, ElemAmp[E][Li], PhaseWork);
+          ReflGainSaved = fr[0]; ReflPhase = fr[1];
+          ElemPh[E][Li] = ReflPhase;
+          let RHP = RayH[Li];
+          let Ipt = 0, RHPred = 0;
+          if (!dbg.noRD && RDHitIdx < M) {
+            for (Ipt = M + 1; Ipt <= NPS; Ipt++) {
+              RHPred = r(Math.tan(AOR) * (DG[Ipt] - DG[Ipt - 1]) + RHP);
+              if (Math.abs(RHPred - HG[Ipt]) < 100) {
+                if (IsDiff[Ipt] === 1) { FoundRD = 1; RDHitIdx = Ipt; break; }
+              }
+              RHP = RHPred;
+            }
+          }
+          if (FoundRD === 1) {
+            FoundRD = 0;
+            let Coarse = 0, AdjSign = 1, Iter = 0;
+            let RA0 = r((L / 4) * DEG2RAD);
+            const LastErr = r(Math.abs(RHPred - HG[Ipt]));
+            let RayAngle, NextRH = 0, LastRAB = 0;
+            for (;;) { // label 703
+              RayAngle = RA0;
+              let RH = r(HG[1] + Habs[E]);
+              let PAcc = 0; TotSlantFt = 0; LastRAB = 0;
+              for (let S = 2; S <= Ipt; S++) {
+                NextRH = r(Math.tan(RayAngle) * (DG[S] - DG[S - 1]) + RH);
+                if (NextRH > HG[S]) {
+                  const ssl = r((DG[S] - DG[S - 1]) / Math.cos(RayAngle));
+                  TotSlantFt = r(ssl + TotSlantFt); PAcc = r(ssl * k + PAcc);
+                } else {
+                  const sgs = r((HG[S] - HG[S - 1]) / (DG[S] - DG[S - 1]));
+                  const al = r((RH - HG[S - 1]) / (sgs - Math.tan(RayAngle)));
+                  let ssl = r(al / Math.cos(RayAngle));
+                  TotSlantFt = r(ssl + TotSlantFt); PAcc = r(ssl * k + PAcc);
+                  const hai = r(sgs * al + HG[S - 1]);
+                  const sga = ATN4(DG[S] - DG[S - 1], HG[S] - HG[S - 1]);
+                  RayAngle = r(sga * 2 - RayAngle);
+                  if (S <= Ipt - 1) LastRAB = RayAngle;
+                  if (RayAngle >= HALF_PI) { RayAngle = r(-(DEG2RAD * 90)); continue; }
+                  ssl = r(((DG[S] - DG[S - 1]) - al) / Math.cos(RayAngle));
+                  TotSlantFt = r(ssl + TotSlantFt); PAcc = r(ssl * k + PAcc);
+                  PhaseWork = PAcc;
+                  const f2 = FRESNEL(RayAngle, ReflGainSaved, PhaseWork);
+                  ReflPhase = f2[1];
+                  ElemAmp[E][Li] = f2[0];
+                  NextRH = r(Math.sin(RayAngle) * ssl + hai);
+                }
+                RH = NextRH;
+              }
+              const err = Math.abs(NextRH - HG[Ipt]);
+              if (err > C1) {
+                if (LastErr < err) AdjSign = -1;
+                if (Coarse === 0 && err > 10) RA0 = r(RA0 - r(AdjSign * C05 * DEG2RAD));
+                else RA0 = r(RA0 - r(AdjSign * C001 * DEG2RAD));
+                if (err > 1000) continue segLoop;            // CYCLE (terrain-segment loop)
+                Iter++;
+                const SAT = ATN4(DG[Ipt] - DG[Ipt - 1], HG[Ipt] - HG[Ipt - 1]);
+                if (SAT <= 0) continue segLoop;
+                if (Iter <= 10000) continue;                  // GOTO 703
+                continue segLoop;
+              }
+              break;
+            }
+            // converged
+            const EG = r(Math.cos(RA0 * NORM) * SCALE);
+            const PTE = AntPhase[E - 1] === -1 ? r(((k * TotSlantFt + ReflPhase) - PhaseWork) + PI) : r((k * TotSlantFt + ReflPhase) - PhaseWork);
+            AOR = RA0;
+            Slpe1 = ATN4(DG[Ipt] - DG[Ipt - 1], HG[Ipt] - HG[Ipt - 1]);
+            Slpe2 = ATN4(DG[Ipt + 1] - DG[Ipt], HG[Ipt + 1] - HG[Ipt]);
+            let [Incl, PhiP, PHR, NSteps] = ANGIN(Slpe1, Slpe2, LastRAB);
+            const DS = r(DG[Ipt] / Math.cos(FAngle[E][Ipt]));
+            const TSW = r(TotSlantFt / LAMBDA_FT);
+            if (Math.abs(TotSlantFt - DS) < LAMBDA_FT * C1) {
+              if (Math.abs(RA0) - Math.abs(FAngle[E][Ipt]) < C0044) continue segLoop;
+            }
+            const step = r(-(DEG2RAD * 0.25));
+            for (let s = 1; s <= NSteps; s++) {
+              PHR = r(step + PHR);
+              const [mag, uph] = YUTD(TSW, PhiP, Incl, PHR);
+              if (mag >= UTD_TH) {
+                let OF = r(mag * EG);
+                const PA = r(PTE - uph);
+                const PHRF = ANGHORIZ(Slpe1, PHR);
+                if (PHRF <= HALF_PI) {
+                  const o = REFL(Ipt, NPS, PHRF, HG[Ipt], PA, ReflAmp);
+                  ReflAmp = o.ReflAmp; ReflPhase = o.Ph; TotSlantFt = o.Tot; HtRay = o.RayHeight;
+                  OF = r(ReflAmp * OF);
+                  const AI = nint(r((o.RayAngle * 4) / DEG2RAD));
+                  if (0 <= o.RayAngle && o.RayAngle <= DEG2RAD * 35) {
+                    const FP = r(ReflPhase - Math.sin((AI * DEG2RAD) / 4) * k * HtRay);
+                    addDiff(AI, FP, OF);
+                  }
+                }
+              }
+            }
+            ElemAmp[E][Li] = 0;
+            continue launch;
+          }
+        }
+        RHC = RayH[Li];
+      }
+      const AI = nint(r((AOR * 4) / DEG2RAD));
+      ElemPh[E][Li] = r(ElemPh[E][Li] - Math.sin((AI * DEG2RAD) / 4) * k * RayH[Li]);
+      const FPG = ElemPh[E][Li];
+      if (0 <= AI && AI <= 181) {
+        Ego_r[AI] = r(Ego_r[AI] + Math.cos(FPG) * ElemAmp[E][Li]);
+        Ego_i[AI] = r(Ego_i[AI] + Math.sin(FPG) * ElemAmp[E][Li]);
+      }
+    }
+  }
+
+  // ---------------- synthesis ----------------
+  const Mag = new Float64Array(184);
+  for (let q = 1; q <= 180; q++) {
+    let er = r(Ego_r[q] + Ed_r[q]), ei = r(Ego_i[q] + Ed_i[q]);
+    if (Math.hypot(er, ei) <= 0.0001) { er = 0.0001; ei = 0.0001; }
+    Mag[q] = r(Math.hypot(er, ei));
+  }
+  const out = new Float64Array(140);
+  for (let s = 1; s <= 140; s++) {
+    if (s > 2) out[s - 1] = r(20 * Math.log10((Mag[s - 2] + Mag[s - 1] + Mag[s] + Mag[s + 1] + Mag[s + 2]) / 5));
+    else if (s === 2) out[1] = r(20 * Math.log10((Mag[1] + Mag[2] + Mag[3]) / 3));
+    else out[0] = -30;
+  }
+  out[0] = -30; out[1] = -30;
+  return out;
+}
+
+root.hftaCore = hftaCore;
+if (typeof module !== 'undefined') module.exports = { hftaCore };
+})(typeof self !== 'undefined' ? self : this);
+</script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const D2R=Math.PI/180,FT=3.28084,NPT=148;
+const BANDS=[['80m',3.6],['60m',5.36],['40m',7.1],['30m',10.12],['20m',14.15],['17m',18.1],['15m',21.2],['12m',24.93],['10m',28.4]];
+const ANTS=[[1,'Dipole'],[2,'2-element Yagi'],[3,'3-element Yagi'],[4,'4-element Yagi'],[5,'5-element Yagi'],[6,'6-element Yagi'],[7,'8-element Yagi']];
+const SOILS=[['Very poor (rock, city)',5,0.001],['Poor',13,0.002],['Average',13,0.005],['Good (pasture, clay)',20,0.0303],['Sea water',81,5]];
+const TG=[
+ {k:'EU',n:'Europe',c:'#2563eb',ref:[52.23,21.01],cities:[[59.33,18.07],[60.17,24.94],[52.52,13.4],[41.9,12.5],[44.43,26.1],[37.98,23.73]]},
+ {k:'NAE',n:'N. America East',c:'#0f766e',ref:[40.71,-74.0],cities:[[42.36,-71.06],[45.5,-73.57],[38.9,-77.04],[33.75,-84.39],[41.88,-87.63]]},
+ {k:'NAW',n:'N. America West',c:'#65a30d',ref:[37.77,-122.42],cities:[[47.6,-122.33],[49.28,-123.12],[34.05,-118.24],[39.74,-104.99]]},
+ {k:'SA',n:'South America',c:'#ca8a04',ref:[-23.55,-46.63],cities:[[-34.6,-58.38],[-33.45,-70.67],[10.48,-66.9],[-12.05,-77.04]]},
+ {k:'AF',n:'Southern Africa',c:'#c2410c',ref:[-26.2,28.05],cities:[[-33.92,18.42],[-1.29,36.82],[-18.88,47.51]]},
+ {k:'AS',n:'Asia',c:'#be123c',ref:[39.9,116.4],cities:[[28.61,77.21],[13.75,100.5],[22.32,114.17],[1.35,103.82]]},
+ {k:'JA',n:'Japan',c:'#9333ea',ref:[35.68,139.69],cities:[[43.06,141.35],[33.59,130.4]]},
+ {k:'VK',n:'VK / ZL',c:'#0891b2',ref:[-33.87,151.21],cities:[[-37.81,144.96],[-31.95,115.86],[-36.85,174.76],[-27.47,153.03]]}];
+const REQ={CW:24,SSB:44,FT8:15,RTTY:34};
+const WINS=[['dx','DX, 3–10°',3,10],['low','Low, 1–5°',1,5],['mid','Medium, 8–20°',8,20],['hi','High, 15–30°',15,30]];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const probe=document.createElement('i');probe.style.display='none';document.body.appendChild(probe);
+const css=n=>{probe.style.color=`var(${n})`;return getComputedStyle(probe).color;};
+
+/* ---------- state ---------- */
+const S={lat:45.7772,lon:3.087,ant:3,h:[15,0,0,0],ph:[1,1,1,1],soil:2,band:4,win:'dx',rad:4400,step:2,pwr:100,mode:'CW',rxn:'r',az:270,pfx:'QTH'};
+try{Object.assign(S,JSON.parse(localStorage.getItem('hfta-fr')||'{}'));}catch(e){}
+const save=()=>{try{localStorage.setItem('hfta-fr',JSON.stringify(S));}catch(e){}};
+
+/* ---------- geometry ---------- */
+function dest(la,lo,brg,dm){const R=6371008.8,d=dm/R,p1=la*D2R,b=brg*D2R;const p2=Math.asin(Math.sin(p1)*Math.cos(d)+Math.cos(p1)*Math.sin(d)*Math.cos(b));
+ const l2=lo*D2R+Math.atan2(Math.sin(b)*Math.sin(d)*Math.cos(p1),Math.cos(d)-Math.sin(p1)*Math.sin(p2));return [p2/D2R,((l2/D2R+540)%360)-180];}
+function gc(la1,lo1,la2,lo2){const p1=la1*D2R,p2=la2*D2R,dl=(lo2-lo1)*D2R;
+ const d=Math.acos(Math.min(1,Math.sin(p1)*Math.sin(p2)+Math.cos(p1)*Math.cos(p2)*Math.cos(dl)));
+ const az=(Math.atan2(Math.sin(dl)*Math.cos(p2),Math.cos(p1)*Math.sin(p2)-Math.sin(p1)*Math.cos(p2)*Math.cos(dl))/D2R+360)%360;return {d:d*6371,az};}
+function gcPt(la1,lo1,la2,lo2,f){const p1=la1*D2R,l1=lo1*D2R,p2=la2*D2R,l2=lo2*D2R;const d=Math.acos(Math.min(1,Math.sin(p1)*Math.sin(p2)+Math.cos(p1)*Math.cos(p2)*Math.cos(l2-l1)));if(d<1e-9)return [la1,lo1];
+ const A=Math.sin((1-f)*d)/Math.sin(d),B=Math.sin(f*d)/Math.sin(d);const x=A*Math.cos(p1)*Math.cos(l1)+B*Math.cos(p2)*Math.cos(l2),y=A*Math.cos(p1)*Math.sin(l1)+B*Math.cos(p2)*Math.sin(l2),z=A*Math.sin(p1)+B*Math.sin(p2);
+ return [Math.atan2(z,Math.hypot(x,y))/D2R,Math.atan2(y,x)/D2R];}
+const hopAngle=(dh,h)=>{const p=dh/2/6371;return Math.atan((Math.cos(p)-6371/(6371+h))/Math.sin(p))/D2R;};
+function grid6(lat,lon){let L=lon+180,A=lat+90;let s=String.fromCharCode(65+Math.floor(L/20))+String.fromCharCode(65+Math.floor(A/10));L%=20;A%=10;s+=Math.floor(L/2)+''+Math.floor(A);L%=2;A%=1;return s+String.fromCharCode(97+Math.floor(L*12))+String.fromCharCode(97+Math.floor(A*24));}
+function fromGrid(g){g=g.trim().toUpperCase();if(!/^[A-R]{2}[0-9]{2}([A-X]{2})?$/.test(g))return null;let lon=(g.charCodeAt(0)-65)*20-180+(+g[2])*2,lat=(g.charCodeAt(1)-65)*10-90+(+g[3]);
+ if(g.length===6){lon+=(g.charCodeAt(4)-65)/12+1/24;lat+=(g.charCodeAt(5)-65)/24+1/48;}else{lon+=1;lat+=0.5;}return [lat,lon];}
+
+/* ---------- targets (depend on QTH) ---------- */
+let TGT=[];
+function buildTargets(){TGT=TG.map(o=>{const r=gc(S.lat,S.lon,o.ref[0],o.ref[1]);const rel=o.cities.concat([o.ref]).map(c=>((gc(S.lat,S.lon,c[0],c[1]).az-r.az+540)%360)-180);
+ const lo=r.az+Math.min(...rel),hi=r.az+Math.max(...rel);const n=Math.max(1,Math.ceil(r.d/4000));
+ const a1=hopAngle(r.d/n,300),a2=hopAngle(r.d/(n+1),300);return {...o,az:r.az,dist:r.d,lo,hi,band:[Math.max(1,a1-1),Math.min(34,a2+1)]};});}
+function sectorAz(t){// up to 5 fetched azimuth indices across the sector, plus the central one counted twice
+ if(!P)return [];const st=P.step,n=P.az.length,idx=a=>((Math.round((((a%360)+360)%360)/st))%n);
+ const span=t.hi-t.lo,k=Math.min(5,Math.max(1,Math.round(span/st)+1)),out=[];
+ for(let i=0;i<k;i++)out.push({i:idx(k===1?t.az:t.lo+span*i/(k-1)),w:1});out.push({i:idx(t.az),w:2});
+ const m=new Map();for(const o of out)m.set(o.i,(m.get(o.i)||0)+o.w);return [...m].map(([i,w])=>({i,w}));}
+
+/* ---------- workers ---------- */
+const CORE=$('coreSrc').textContent;
+const WSRC=CORE+`\nlet PR=null;onmessage=e=>{const m=e.data;if(m.t==='init'){PR=m.p;return;}
+ const flat=m.ai<0;const dg=PR.dg,hg=flat?PR.flat:PR.h[m.ai];
+ const out=hftaCore(dg,hg,m.hant,m.f,m.epsr,m.sig,m.typ,0,m.ph,true);postMessage({id:m.id,out},[out.buffer]);};`;
+const wurl=URL.createObjectURL(new Blob([WSRC],{type:'text/javascript'}));
+const NW=Math.max(1,Math.min(6,(navigator.hardwareConcurrency||4)-1));
+let pool=[],queue=[],busy=new Map(),gen=0,taskId=0;
+function initPool(){pool.forEach(w=>w.terminate());pool=[];busy.clear();queue=[];
+ for(let i=0;i<NW;i++){const w=new Worker(wurl);w.onmessage=onDone;w.onerror=e=>{status('Engine error: '+e.message);};pool.push(w);}}
+function feed(){for(const w of pool){if(busy.has(w)||!queue.length)continue;const t=queue.shift();busy.set(w,t);w.postMessage(t.msg);}}
+function onDone(e){const w=e.target,t=busy.get(w);busy.delete(w);if(t&&t.gen===gen)t.cb(e.data.out);feed();}
+
+/* ---------- profiles ---------- */
+let P=null; // {lat,lon,rad,step,az:[],dg:[ft],h:[[ft]],z0,elev:[[m]],nod}
+let PAT={}; // PAT[b] = {flat:Float64Array, az:[]}
+const keyP=()=>`${S.lat.toFixed(5)},${S.lon.toFixed(5)},${S.rad},${S.step}`;
+function status(t){$('status').textContent=t;}
+function prog(f,t){$('prog').style.width=(Math.max(0,Math.min(1,f))*100).toFixed(1)+'%';if(t)$('progTxt').textContent=t;}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function post(lons,lats){const body=JSON.stringify({lon:lons.join('|'),lat:lats.join('|'),resource:'ign_rge_alti_wld',zonly:'true'});
+ for(let a=0;a<5;a++){try{const r=await fetch('https://data.geopf.fr/altimetrie/1.0/calcul/alti/rest/elevation.json',{method:'POST',headers:{'Content-Type':'application/json'},body});
+  if(r.ok){const j=await r.json();return j.elevations.map(v=>typeof v==='number'?v:+v.z);}
+  if(r.status===429||r.status>=500){await sleep(1500*2**a);continue;}throw new Error('IGN '+r.status);}
+  catch(e){if(a===4)throw e;await sleep(1500*2**a);}}}
+async function fetchProfiles(){
+ const nAz=Math.round(360/S.step),rad=S.rad,dm=[...Array(NPT)].map((_,i)=>i*rad/(NPT-1));
+ const pts=[[S.lat,S.lon]];for(let a=0;a<nAz;a++)for(let i=1;i<NPT;i++)pts.push(dest(S.lat,S.lon,a*S.step,dm[i]));
+ const z=new Float64Array(pts.length),CH=4800;let t0=0;
+ for(let s=0;s<pts.length;s+=CH){const part=pts.slice(s,s+CH);const wait=1150-(Date.now()-t0);if(wait>0)await sleep(wait);t0=Date.now();
+  prog(s/pts.length,`Fetching IGN elevations… ${s.toLocaleString()} / ${pts.length.toLocaleString()} points`);
+  const v=await post(part.map(p=>p[1].toFixed(6)),part.map(p=>p[0].toFixed(6)));v.forEach((x,i)=>z[s+i]=x);}
+ const bad=x=>!(x>-1000);let nod=0;const z0=bad(z[0])?0:z[0];if(bad(z[0]))nod++;
+ const elev=[],h=[];for(let a=0;a<nAz;a++){const e=[z0];for(let i=1;i<NPT;i++){let v=z[1+a*(NPT-1)+i-1];if(bad(v)){nod++;v=e[i-1];}e.push(v);}elev.push(e);h.push(e.map(v=>v*FT));}
+ P={key:keyP(),lat:S.lat,lon:S.lon,rad,step:S.step,az:[...Array(nAz)].map((_,a)=>a*S.step),dm,dg:dm.map(d=>d*FT),elev,h,z0,nod,flat:dm.map(()=>z0*FT)};
+ try{localStorage.setItem('hfta-fr-prof',JSON.stringify({key:P.key,elev:P.elev.map(e=>e.map(v=>Math.round(v*100)/100)),z0,nod}));}catch(e){}}
+function loadCachedProfiles(){try{const c=JSON.parse(localStorage.getItem('hfta-fr-prof')||'null');if(!c||c.key!==keyP())return false;
+ const nAz=c.elev.length,dm=[...Array(NPT)].map((_,i)=>i*S.rad/(NPT-1));
+ P={key:c.key,lat:S.lat,lon:S.lon,rad:S.rad,step:S.step,az:[...Array(nAz)].map((_,a)=>a*S.step),dm,dg:dm.map(d=>d*FT),elev:c.elev,h:c.elev.map(e=>e.map(v=>v*FT)),z0:c.z0,nod:c.nod,flat:dm.map(()=>c.z0*FT)};return true;}catch(e){return false;}}
+
+/* ---------- computation ---------- */
+function antMsg(){const hs=S.h.map(v=>Math.max(0,+v||0)),hant=[0,0,0,0];let j=0;for(let i=0;i<4;i++)if(hs[i]>0)hant[j++]=hs[i]*FT;
+ const ph=[1,1,1,1];j=0;for(let i=0;i<4;i++)if(hs[i]>0)ph[j++]=S.ph[i];const so=SOILS[S.soil];return {hant,ph,epsr:so[1],sig:so[2],typ:S.ant};}
+function run(){if(!P)return;gen++;queue=[];PAT={};initPool();
+ const dg=P.dg;pool.forEach(w=>w.postMessage({t:'init',p:{dg,h:P.h,flat:P.flat}}));
+ const am=antMsg();if(!am.hant[0]){status('Enter at least one antenna height');return;}
+ buildTargets();const tasks=[];const order=[S.band,...BANDS.map((_,b)=>b).filter(b=>b!==S.band)];
+ const need=new Set();for(const t of TGT)for(const s of sectorAz(t))need.add(s.i);
+ for(const b of order){PAT[b]={flat:null,az:[]};tasks.push([b,-1]);
+  if(b===S.band)P.az.forEach((_,i)=>tasks.push([b,i]));else need.forEach(i=>tasks.push([b,i]));}
+ let done=0;const N=tasks.length,t0=performance.now(),g=gen;
+ for(const [b,ai] of tasks){queue.push({gen:g,msg:{id:++taskId,ai,f:BANDS[b][1],...am},cb:out=>{if(ai<0)PAT[b].flat=out;else PAT[b].az[ai]=out;done++;
+  if(done%12===0||done===N){prog(done/N,`HFTA engine: ${done} / ${N} patterns · ${((performance.now()-t0)/1000).toFixed(1)} s`);render();}
+  if(done===N)status(`Done · ${N} patterns in ${((performance.now()-t0)/1000).toFixed(1)} s`);}});}
+ status('Computing…');feed();}
+
+/* ---------- pattern helpers ---------- */
+const bin=a=>Math.max(0,Math.min(139,Math.round(a*4)-1));
+function pavg(p,lo,hi){let s=0,n=0;for(let i=bin(lo);i<=bin(hi);i++){s+=10**(p[i]/10);n++;}return 10*Math.log10(s/n);}
+function combine(b,list){const pa=PAT[b];if(!pa)return null;const out=new Float64Array(140);let W=0;
+ for(const {i,w} of list){const p=pa.az[i];if(!p)return null;for(let q=0;q<140;q++)out[q]+=w*10**(p[q]/10);W+=w;}for(let q=0;q<140;q++)out[q]=10*Math.log10(out[q]/W);return out;}
+function winRange(){const w=WINS.find(w=>w[0]===S.win);if(w)return [w[2],w[3]];const t=TGT.find(t=>t.k===S.win);return t?t.band:[3,10];}
+function delta(b,i){const pa=PAT[b];if(!pa||!pa.flat||!pa.az[i])return null;const [lo,hi]=winRange();return pavg(pa.az[i],lo,hi)-pavg(pa.flat,lo,hi);}
+const colD=d=>{if(d==null)return 'rgba(128,128,128,.15)';const t=Math.max(-1,Math.min(1,d/6));return t>=0?`rgba(11,140,70,${0.12+0.7*t})`:`rgba(200,40,30,${0.12+0.7*-t})`;};
+
+/* ---------- canvas setup ---------- */
+function cv(id){const c=$(id),r=c.getBoundingClientRect(),d=window.devicePixelRatio||1;c.width=Math.max(1,r.width*d);c.height=Math.max(1,r.height*d);const x=c.getContext('2d');x.setTransform(d,0,0,d,0,0);x.clearRect(0,0,r.width,r.height);return [x,r.width,r.height];}
+
+/* ---------- rose ---------- */
+function drawRose(){const [x,W,H]=cv('rose');const cx=W/2,cy=H/2,R=Math.min(W,H)/2-26;const ink=css('--ink'),mute=css('--mute'),line=css('--line');
+ const sc=d=>R*(0.5+0.5*Math.max(-1,Math.min(1,d/8)));// 0 dB at half radius, ±8 dB to centre/edge
+ x.strokeStyle=line;x.lineWidth=1;for(const d of [-8,-4,4,8]){x.beginPath();x.arc(cx,cy,sc(d),0,7);x.stroke();}
+ x.strokeStyle=mute;x.lineWidth=1.3;x.beginPath();x.arc(cx,cy,sc(0),0,7);x.stroke();
+ x.fillStyle=mute;x.font='11px Geist,sans-serif';x.textAlign='center';
+ for(let a=0;a<360;a+=30){const t=(a-90)*D2R;x.fillText(a+'°',cx+Math.cos(t)*(R+14),cy+Math.sin(t)*(R+14)+4);}
+ x.textAlign='left';x.fillText('+8 dB',cx+3,cy-sc(8)+12);x.fillText('0',cx+3,cy-sc(0)+12);
+ for(const t of TGT){const lo=(t.lo-90)*D2R,hi=(t.hi-90)*D2R;x.strokeStyle=t.c;x.lineWidth=4;x.beginPath();x.arc(cx,cy,R+3,lo,hi);x.stroke();
+  const m=(t.az-90)*D2R;x.fillStyle=t.c;x.font='600 11px Geist,sans-serif';x.textAlign='center';x.fillText(t.k,cx+Math.cos(m)*(R-10),cy+Math.sin(m)*(R-10)+4);}
+ if(!P){x.fillStyle=mute;x.textAlign='center';x.font='14px Geist,sans-serif';x.fillText('Fetch terrain to see the rose',cx,cy+4);return;}
+ const n=P.az.length,da=360/n;
+ for(let i=0;i<n;i++){const d=delta(S.band,i);if(d==null)continue;const a0=(P.az[i]-da/2-90)*D2R,a1=(P.az[i]+da/2-90)*D2R;
+  x.fillStyle=colD(d);x.beginPath();x.moveTo(cx,cy);x.arc(cx,cy,sc(d),a0,a1);x.closePath();x.fill();}
+ const s=(S.az-90)*D2R;x.strokeStyle=css('--acc');x.lineWidth=2;x.beginPath();x.moveTo(cx,cy);x.lineTo(cx+Math.cos(s)*R,cy+Math.sin(s)*R);x.stroke();}
+$('rose').addEventListener('click',e=>{const r=e.target.getBoundingClientRect();const dx=e.clientX-r.left-r.width/2,dy=e.clientY-r.top-r.height/2;setAz(Math.round((Math.atan2(dy,dx)/D2R+90+360)%360));});
+
+/* ---------- selected azimuth ---------- */
+function azIdx(){if(!P)return -1;return Math.round(S.az/P.step)%P.az.length;}
+function setAz(a){S.az=((Math.round(a)%360)+360)%360;$('azIn').value=S.az;save();render();}
+function drawPat(){const [x,W,H]=cv('pat');const ink=css('--ink'),mute=css('--mute'),line=css('--line');const pl=40,pr=10,pt=10,pb=24;
+ const i=azIdx(),pa=PAT[S.band],site=pa&&pa.az[i],flat=pa&&pa.flat;let mx=10;for(const p of [site,flat])if(p)for(const v of p)mx=Math.max(mx,v);
+ const y1=Math.ceil((mx+1)/5)*5,y0=y1-30,X=a=>pl+(a/35)*(W-pl-pr),Y=v=>pt+(y1-Math.max(y0,Math.min(y1,v)))/(y1-y0)*(H-pt-pb);
+ for(const t of TGT){if(!inSector(t,S.az))continue;x.fillStyle=t.c+'2a';x.fillRect(X(t.band[0]),pt,X(t.band[1])-X(t.band[0]),H-pt-pb);x.fillStyle=t.c;x.font='600 11px Geist,sans-serif';x.fillText(t.k,X(t.band[0])+3,pt+12);}
+ x.strokeStyle=line;x.fillStyle=mute;x.font='11px Geist,sans-serif';x.lineWidth=1;
+ for(let v=y0;v<=y1;v+=5){x.beginPath();x.moveTo(pl,Y(v));x.lineTo(W-pr,Y(v));x.stroke();x.fillText(v,6,Y(v)+4);}
+ for(let a=0;a<=35;a+=5){x.fillText(a+'°',X(a)-6,H-6);}x.fillText('dBi',pl+4,pt+10);
+ const line2=(p,col,dash)=>{if(!p)return;x.strokeStyle=col;x.lineWidth=dash?1.5:2.2;x.setLineDash(dash?[5,4]:[]);x.beginPath();for(let q=2;q<140;q++){const a=(q+1)/4;q===2?x.moveTo(X(a),Y(p[q])):x.lineTo(X(a),Y(p[q]));}x.stroke();x.setLineDash([]);};
+ line2(flat,css('--flat'),true);line2(site,css('--acc'),false);
+ if(!site){x.fillStyle=mute;x.textAlign='center';x.font='14px Geist,sans-serif';x.fillText(P?'Computing…':'No terrain loaded yet',W/2,H/2);x.textAlign='left';}}
+function inSector(t,a){const r=((a-t.lo)%360+360)%360;return r<=((t.hi-t.lo)%360+360)%360+0.01;}
+function drawProf(){const [x,W,H]=cv('prof');const mute=css('--mute'),line=css('--line');const pl=40,pr=10,pt=8,pb=22;
+ if(!P){x.fillStyle=mute;x.font='13px Geist,sans-serif';x.fillText('Terrain profile appears here',pl,H/2);return;}
+ const e=P.elev[azIdx()],hm=Math.max(...S.h.map(v=>+v||0));let lo=Math.min(...e),hi=Math.max(...e,P.z0+hm);const pad=(hi-lo)*0.08+5;lo-=pad;hi+=pad;
+ const X=d=>pl+d/P.rad*(W-pl-pr),Y=v=>pt+(hi-v)/(hi-lo)*(H-pt-pb);
+ x.fillStyle=css('--terr');x.beginPath();x.moveTo(X(0),H-pb);e.forEach((v,i)=>x.lineTo(X(P.dm[i]),Y(v)));x.lineTo(X(P.rad),H-pb);x.closePath();x.fill();
+ x.strokeStyle=css('--ink');x.lineWidth=1.2;x.beginPath();e.forEach((v,i)=>i?x.lineTo(X(P.dm[i]),Y(v)):x.moveTo(X(0),Y(v)));x.stroke();
+ x.strokeStyle=css('--acc');x.lineWidth=2;x.beginPath();x.moveTo(X(0)+1,Y(P.z0));x.lineTo(X(0)+1,Y(P.z0+hm));x.stroke();
+ x.fillStyle=css('--acc');S.h.forEach(v=>{if(+v>0){x.beginPath();x.arc(X(0)+1,Y(P.z0+ +v),3,0,7);x.fill();}});
+ const [wl,wh]=winRange();x.save();x.beginPath();x.rect(pl,pt,W-pl-pr,H-pt-pb);x.clip();x.strokeStyle=mute;x.setLineDash([3,3]);x.lineWidth=1;for(const a of [wl,wh]){const tn=Math.tan(a*D2R);x.beginPath();x.moveTo(X(0),Y(P.z0+hm));x.lineTo(X(P.rad),Y(P.z0+hm+P.rad*tn));x.stroke();}x.setLineDash([]);x.restore();
+ x.fillStyle=mute;x.font='11px Geist,sans-serif';x.fillText(Math.round(hi-pad)+' m',4,Y(hi-pad)+4);x.fillText(Math.round(lo+pad)+' m',4,Y(lo+pad)+4);
+ for(let k=0;k<=P.rad/1000;k++)x.fillText(k+' km',X(k*1000)-8,H-5);}
+const light=()=>matchMedia('(prefers-color-scheme: light)').matches;
+function kpis(){const i=azIdx(),pa=PAT[S.band];const site=pa&&pa.az[i],flat=pa&&pa.flat;const [lo,hi]=winRange();
+ $('azTitle').textContent=`Elevation pattern at ${S.az}° · ${BANDS[S.band][0]}`;
+ if(!site||!flat){$('kpis').innerHTML='';return;}
+ let pk=0;for(let q=4;q<140;q++)if(site[q]>site[pk])pk=q;
+ const d=pavg(site,lo,hi)-pavg(flat,lo,hi);
+ $('kpis').innerHTML=`<div><span>Terrain gain, ${lo.toFixed(0)}–${hi.toFixed(0)}°</span><b class="big ${d>0.5?'p':d<-0.5?'n':''}">${d>0?'+':''}${d.toFixed(1)} dB</b></div><div><span>Main lobe</span><b class="big">${((pk+1)/4).toFixed(1)}°</b></div><div><span>Peak gain</span><b class="big">${site[pk].toFixed(1)} dBi</b></div>`;}
+
+/* ---------- table ---------- */
+function table(){if(!TGT.length)buildTargets();let h=`<thead><tr><th>Region</th><th>Bearing</th><th>Distance</th><th>Angles</th>${BANDS.map((b,i)=>`<th class="${i===S.band?'sel':''}">${b[0]}</th>`).join('')}<th>dBi ${BANDS[S.band][0]}</th></tr></thead><tbody>`;
+ for(const t of TGT){const sa=sectorAz(t);h+=`<tr><td><i class="dot" style="background:${t.c}"></i>${esc(t.n)}</td><td>${Math.round((t.lo+360)%360)}–${Math.round((t.hi+360)%360)}°</td><td>${Math.round(t.dist).toLocaleString()} km</td><td>${t.band[0].toFixed(0)}–${t.band[1].toFixed(0)}°</td>`;
+  let abs='';BANDS.forEach((b,bi)=>{const p=combine(bi,sa),f=PAT[bi]&&PAT[bi].flat;let c='…';
+   if(p&&f){const d=pavg(p,...t.band)-pavg(f,...t.band);c=`<span class="${d>0.5?'p':d<-0.5?'n':''}">${d>0?'+':''}${d.toFixed(1)}</span>`;if(bi===S.band)abs=pavg(p,...t.band).toFixed(1);}
+   h+=`<td class="${bi===S.band?'sel':''}">${P?c:''}</td>`;});
+  h+=`<td>${abs}</td></tr>`;}
+ $('tbl').innerHTML=h+'</tbody>';}
+
+/* ---------- propagation (adapted from Chichijima DX Site Analyzer, MIT, DS1TUW) ---------- */
+const KP2AP=[[0,0],[.33,2],[.67,3],[1,4],[1.33,5],[1.67,6],[2,7],[2.33,9],[2.67,12],[3,15],[3.33,18],[3.67,22],[4,27],[4.33,32],[4.67,39],[5,48],[5.33,56],[5.67,67],[6,80],[6.33,94],[6.67,111],[7,132],[7.33,154],[7.67,179],[8,207],[8.33,236],[8.67,300],[9,400]];
+const ssnFromSfi=f=>{f=Math.max(63.7,f);return Math.max(0,(-0.728+Math.sqrt(0.728*0.728-4*0.00089*(63.7-f)))/(2*0.00089));};
+function sw(){const f=+$('sfi').value||100;return {ssn:ssnFromSfi(f),sfi:f,K:+$('kidx').value||0,A:+$('aidx').value||0};}
+function doy(){const d=new Date(($('date').value||'2026-06-21')+'T12:00:00Z');return isNaN(d)?172:Math.floor((d-Date.UTC(d.getUTCFullYear(),0,0))/864e5);}
+function zen(lat,lon,utc,dec){const ha=((utc+lon/15)-12)*15*D2R;const c=Math.sin(lat*D2R)*Math.sin(dec*D2R)+Math.cos(lat*D2R)*Math.cos(dec*D2R)*Math.cos(ha);return Math.acos(Math.max(-1,Math.min(1,c)))/D2R;}
+function gmLat(lat,lon){const p=80.7*D2R;return Math.asin(Math.sin(lat*D2R)*Math.sin(p)+Math.cos(lat*D2R)*Math.cos(p)*Math.cos((lon+72.7)*D2R))/D2R;}
+function foF2(lat,lon,utc,dec,ssn,K,A){const chi=zen(lat,lon,utc-1,dec),gm=Math.abs(gmLat(lat,lon));
+ const season=gm<60?1-0.18*(dec/23.44)*Math.max(-1,Math.min(1,lat/45)):1;
+ const ea=1+0.3*Math.exp(-(((gm-15)/9)**2))-0.1*Math.exp(-((gm/6)**2));
+ const day=(6.0+0.055*ssn)*season*ea,night=(2.4+0.016*ssn)*(1+0.15*Math.exp(-(((gm-15)/10)**2)));
+ const c=Math.max(0,(Math.cos(chi*D2R)+0.08)/1.08);let fo=night+Math.max(0,day-night)*Math.pow(c,0.35);
+ if(gm>55)fo*=0.85;const kx=Math.max(0,K-3);fo*=1-kx*(gm>45?0.07:gm>30?0.03:0.01);if(A>20)fo*=1-Math.min(0.15,(A-20)*0.004);return Math.max(1,fo);}
+const Phi=x=>{const t=1/(1+0.2316419*Math.abs(x)),d=0.3989423*Math.exp(-x*x/2);const p=d*t*(0.3193815+t*(-0.3565638+t*(1.781478+t*(-1.821256+t*1.330274))));return x>0?1-p:p;};
+function noise(f){const env=S.rxn;const mm=env==='q'?53.6-28.6*Math.log10(f):env==='s'?72.5-27.7*Math.log10(f):67.2-27.7*Math.log10(f);return Math.max(mm,52-23*Math.log10(f))-204;}
+function pathCalc(t,f,utc,sp,gain){const D=t.dist,PT=fr=>gcPt(S.lat,S.lon,t.ref[0],t.ref[1],fr),dec=-23.44*Math.cos(2*Math.PI*(doy()+10)/365);
+ const n0=Math.max(1,Math.ceil(D/4000)),hF=320;let best=null;const oval=67-2.5*sp.K;let inOval=0;for(let i=0;i<=20;i++){const q=PT(i/20);if(Math.abs(gmLat(q[0],q[1]))>oval)inOval++;}
+ for(let n=n0;n<=n0+1;n++){const dh=D/n,th=hopAngle(dh,hF);if(th<0.3)continue;
+  const sinI=6371*Math.cos(th*D2R)/(6371+hF),secI=1/Math.sqrt(1-sinI*sinI),sinD=6371*Math.cos(th*D2R)/(6371+100),secD=Math.min(3.5,1/Math.sqrt(1-sinD*sinD));
+  let muf=1e9,ab=0;const cps=D<=4000?[0.5]:[2000/D,1-2000/D];
+  for(const fr of cps){const m=PT(fr);muf=Math.min(muf,foF2(m[0],m[1],utc,dec,sp.ssn,sp.K,sp.A)*secI*0.95);}
+  for(let i=0;i<n;i++)for(const fr of [0.1,0.9]){const q=PT((i+fr)/n);const chi=zen(q[0],q[1],utc,dec);const cc=Math.cos(0.881*chi*D2R);
+   const I=(1+0.0037*sp.ssn)*(cc>0?Math.pow(cc,1.3):0)+0.05;ab+=0.5*0.4*677.2*I*secD/(Math.pow(f+1.4,1.98)+10.2);}
+  const laur=inOval?(inOval/21)*n*(1.5+3*Math.max(0,sp.K-1)):0;
+  const phi=dh/2/6371,slant=n*2*Math.sqrt((6371+hF)**2+6371**2-2*6371*(6371+hF)*Math.cos(phi));
+  const L=32.45+20*Math.log10(f)+20*Math.log10(slant)+ab+(n-1)*2+laur+7;
+  const Gt=gain(th);const Sg=10*Math.log10(S.pwr)+Gt+2-L;const snr=Sg-noise(f);
+  const pm=Phi((muf-f)/(0.12*muf)),ps=Phi((snr-REQ[S.mode])/8),rel=pm*ps;
+  if(!best||rel>best.rel)best={rel,muf,snr,th,n,Gt,laur};}
+ return best||{rel:0,muf:0,snr:-99,th:0,n:0,Gt:0,laur:0};}
+function ramp(t){const st=[[0,[241,243,241,0]],[0.2,[253,230,138,.45]],[0.5,[249,115,22,.7]],[0.78,[190,18,60,.85]],[1,[76,5,25,.95]]];
+ t=Math.max(0,Math.min(1,t));for(let i=1;i<st.length;i++)if(t<=st[i][0]){const a=st[i-1],b=st[i],u=(t-a[0])/(b[0]-a[0]);return a[1].map((v,j)=>v+(b[1][j]-v)*u);}return st[4][1];}
+let WD={};
+function wheels(){const box=$('wheels');if(!box.children.length)box.innerHTML=TG.map(t=>`<div class="wh"><div class="nm" style="color:${t.c}">${esc(t.n)}</div><canvas id="wh${t.k}" data-k="${t.k}"></canvas><div class="now" id="now${t.k}"></div></div>`).join('');
+ if(!TGT.length)buildTargets();const sp=sw(),flat=$('flatW').checked,nowU=new Date().getUTCHours()+new Date().getUTCMinutes()/60;
+ $('swStat').textContent=`${S.pwr} W ${S.mode} · SFI ${Math.round(sp.sfi)} (SSN ≈ ${Math.round(sp.ssn)}) · K ${sp.K} · A ${sp.A}`+(P?'':' · fetch terrain to include it; until then an HFTA flat-ground pattern is not available, so a 0 dBi placeholder is used');
+ for(const t of TGT){const sa=sectorAz(t),data=[];
+  for(let b=0;b<BANDS.length;b++){const p=PAT[b]&&(flat?PAT[b].flat:combine(b,sa));const g=th=>p?p[bin(th)]:0;const row=[];for(let h=0;h<24;h++)row.push(pathCalc(t,BANDS[b][1],h+0.5,sp,g));data.push({row,ok:!!p});}
+  WD[t.k]=data;const [x,W,H]=cv('wh'+t.k);const cx=W/2,cy=H/2,R=Math.min(W,H)/2-16,r0=R*0.22,rw=(R-r0)/BANDS.length;
+  x.fillStyle=css('--line');x.beginPath();x.arc(cx,cy,R,0,7);x.arc(cx,cy,r0,0,7,true);x.fill('evenodd');
+  for(let b=0;b<BANDS.length;b++)for(let h=0;h<24;h++){const v=data[b].row[h].rel,c=ramp(v),a0=(h*15-90)*D2R,a1=((h+1)*15-90)*D2R;
+   x.beginPath();x.arc(cx,cy,r0+(b+1)*rw,a0,a1);x.arc(cx,cy,r0+b*rw,a1,a0,true);x.closePath();if(v>0.02){x.fillStyle=`rgba(${c[0]|0},${c[1]|0},${c[2]|0},${Math.max(.3,c[3])})`;x.fill();}
+   if(!data[b].ok){x.fillStyle='rgba(128,128,128,.25)';x.fill();}x.strokeStyle=css('--bg');x.lineWidth=.6;x.stroke();}
+  const b=S.band;x.strokeStyle=css('--ink');x.lineWidth=1.3;x.beginPath();x.arc(cx,cy,r0+(b+1)*rw,0,7);x.stroke();x.beginPath();x.arc(cx,cy,r0+b*rw,0,7);x.stroke();
+  const an=(nowU*15-90)*D2R;x.strokeStyle=css('--acc');x.lineWidth=2.5;x.beginPath();x.moveTo(cx+Math.cos(an)*r0,cy+Math.sin(an)*r0);x.lineTo(cx+Math.cos(an)*(R+4),cy+Math.sin(an)*(R+4));x.stroke();
+  x.fillStyle=css('--mute');x.font='10px Geist,sans-serif';x.textAlign='center';for(let h=0;h<24;h+=3){const a=(h*15-90)*D2R;x.fillText(String(h).padStart(2,'0'),cx+Math.cos(a)*(R+9),cy+Math.sin(a)*(R+9)+3);}x.fillText('UTC',cx,cy+3);
+  const hn=Math.floor(nowU),open=data.map((r,i)=>[BANDS[i][0],r.row[hn].rel]).filter(v=>v[1]>=0.5).sort((a,b)=>b[1]-a[1]).slice(0,4);
+  $('now'+t.k).textContent=`${Math.round(t.dist).toLocaleString()} km · ${Math.round(t.az)}° · now: `+(open.length?open.map(v=>`${v[0]} ${Math.round(v[1]*100)}%`).join(' · '):'nothing above 50%');}}
+const tip=$('tip');
+function whTip(e){const c=e.target.closest&&e.target.closest('canvas');if(!c||!c.dataset.k){tip.style.display='none';return;}const k=c.dataset.k,r=c.getBoundingClientRect();
+ const W=r.width,H=r.height,cx=W/2,cy=H/2,R=Math.min(W,H)/2-16,r0=R*0.22,rw=(R-r0)/BANDS.length;const dx=e.clientX-r.left-cx,dy=e.clientY-r.top-cy,d=Math.hypot(dx,dy);
+ if(d<r0||d>R||!WD[k]){tip.style.display='none';return;}const b=Math.floor((d-r0)/rw),h=Math.floor(((Math.atan2(dy,dx)/D2R+90+360)%360)/15);const v=WD[k][b].row[h];
+ tip.textContent=`${BANDS[b][0]} · ${String(h).padStart(2,'0')}:00 UTC\nReliability ${Math.round(v.rel*100)}%  S/N ${v.snr.toFixed(0)} dB-Hz (needs ${REQ[S.mode]})\nMUF ${v.muf.toFixed(1)} MHz · ${v.n} hop${v.n>1?'s':''} · ${v.th.toFixed(1)}°\nTX gain ${v.Gt.toFixed(1)} dBi${v.laur>0.1?` · auroral −${v.laur.toFixed(1)} dB`:''}`;
+ tip.style.display='block';tip.style.left=Math.max(4,Math.min(window.innerWidth-260,e.clientX+12))+'px';tip.style.top=(e.clientY+12)+'px';}
+$('wheels').addEventListener('mousemove',whTip);$('wheels').addEventListener('click',whTip);$('wheels').addEventListener('mouseleave',()=>tip.style.display='none');
+document.addEventListener('scroll',()=>tip.style.display='none',{passive:true});
+async function fetchSW(){$('swStat').textContent='Contacting NOAA SWPC…';
+ try{const fj=await (await fetch('https://services.swpc.noaa.gov/json/f107_cm_flux.json')).json();
+  const arr=fj.filter(r=>r.flux!=null&&(r.frequency==null||+r.frequency===2800)).sort((a,b)=>String(a.time_tag).localeCompare(String(b.time_tag)));const last=arr[arr.length-1];$('sfi').value=Math.round(+last.flux);
+  let kp=null,aa=[];try{const kj=await (await fetch('https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json')).json();
+   const rows=Array.isArray(kj[0])?kj.slice(1).map(r=>({kp:+r[1],a:+r[2]})):kj.map(r=>({kp:+(r.Kp??r.kp),a:+(r.a_running??NaN)}));kp=rows[rows.length-1].kp;
+   aa=rows.slice(-8).map(r=>isNaN(r.a)?KP2AP.reduce((b,c)=>Math.abs(c[0]-r.kp)<Math.abs(b[0]-r.kp)?c:b)[1]:r.a);}catch(e){}
+  if(kp!=null){$('kidx').value=kp.toFixed(2);$('aidx').value=Math.round(aa.length?aa.reduce((a,b)=>a+b,0)/aa.length:KP2AP.reduce((b,c)=>Math.abs(c[0]-kp)<Math.abs(b[0]-kp)?c:b)[1]);}
+  wheels();$('swStat').textContent+=` · NOAA ${String(last.time_tag).slice(0,16).replace('T',' ')} UTC`;}
+ catch(e){$('swStat').textContent='NOAA not reachable; enter SFI, K and A by hand.';}}
+
+/* ---------- map ---------- */
+const WMTS=(layer,style,fmt)=>`https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=${layer}&STYLE=${style}&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=${fmt}`;
+const ATT='Source: <a href="https://geoservices.ign.fr/">IGN – Géoplateforme</a>';
+const LAY={plan:L.tileLayer(WMTS('GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2','normal','image/png'),{maxZoom:19,attribution:ATT}),
+ ortho:L.tileLayer(WMTS('ORTHOIMAGERY.ORTHOPHOTOS','normal','image/jpeg'),{maxZoom:19,attribution:ATT}),
+ relief:L.tileLayer(WMTS('ELEVATION.ELEVATIONGRIDCOVERAGE.SHADOW','estompage_grayscale','image/png'),{maxZoom:15,maxNativeZoom:15,attribution:ATT})};
+const map=L.map('map',{zoomControl:true}).setView([S.lat,S.lon],12);let cur=LAY.plan.addTo(map);
+$('bg').onchange=e=>{map.removeLayer(cur);cur=LAY[e.target.value].addTo(map);};
+const fan=L.layerGroup().addTo(map),marks=L.layerGroup().addTo(map);
+function drawMap(){marks.clearLayers();fan.clearLayers();
+ L.circleMarker([S.lat,S.lon],{radius:7,color:'#111',weight:2,fillColor:'#ff4f00',fillOpacity:1}).addTo(marks);
+ if(!TGT.length)buildTargets();const R=(P?P.rad:S.rad);
+ for(const t of TGT){const e=dest(S.lat,S.lon,t.az,R*1.25);L.polyline([[S.lat,S.lon],e],{color:t.c,weight:2,dashArray:'6 6'}).addTo(marks);
+  L.tooltip({permanent:true,direction:'center',className:'azlab'}).setLatLng(dest(S.lat,S.lon,t.az,R*1.33)).setContent(`<span style="color:${t.c}">${t.k}</span>`).addTo(marks);}
+ if(P&&$('ovl').value==='on'){const n=P.az.length,da=360/n;for(let i=0;i<n;i++){const d=delta(S.band,i);if(d==null)continue;
+  const pts=[[P.lat,P.lon]];for(let k=0;k<=3;k++)pts.push(dest(P.lat,P.lon,P.az[i]-da/2+da*k/3,P.rad));
+  L.polygon(pts,{stroke:false,fillColor:d>=0?'#0b8c46':'#c8281e',fillOpacity:Math.min(.6,.08+.5*Math.min(1,Math.abs(d)/6)),interactive:false}).addTo(fan);}
+  L.circle([P.lat,P.lon],{radius:P.rad,color:'#111',weight:1,fill:false,interactive:false}).addTo(fan);}
+ const sa=dest(S.lat,S.lon,S.az,R);L.polyline([[S.lat,S.lon],sa],{color:'#ff4f00',weight:3}).addTo(marks);}
+map.on('click',e=>{if(P){const g=gc(P.lat,P.lon,e.latlng.lat,e.latlng.lng);if(g.d*1000<=P.rad*1.02&&g.d>0.02){setAz(Math.round(g.az));return;}}
+ setQTH(e.latlng.lat,e.latlng.lng);});
+function setQTH(lat,lon,pan){S.lat=+lat.toFixed(6);S.lon=+lon.toFixed(6);$('lat').value=S.lat;$('lon').value=S.lon;save();
+ if(P&&P.key!==keyP()){P=null;PAT={};gen++;queue=[];}buildTargets();qthInfo();render();if(pan)map.setView([S.lat,S.lon],13);}
+function qthInfo(){$('qthInfo').textContent=`Locator ${grid6(S.lat,S.lon)}`+(P?` · ground ${Math.round(P.z0)} m`+(P.nod?` · ${P.nod} points outside IGN coverage, held flat`:''):' · press “Fetch terrain” to analyze this point');}
+
+/* ---------- controls ---------- */
+$('ant').innerHTML=ANTS.map(a=>`<option value="${a[0]}">${a[1]}</option>`).join('');
+$('soil').innerHTML=SOILS.map((s,i)=>`<option value="${i}">${s[0]} · εr ${s[1]}, σ ${s[2]} S/m</option>`).join('');
+$('band').innerHTML=BANDS.map((b,i)=>`<option value="${i}">${b[0]} · ${b[1]} MHz</option>`).join('');
+function winOpts(){$('win').innerHTML=WINS.map(w=>`<option value="${w[0]}">${w[1]}</option>`).join('')+TG.map(t=>`<option value="${t.k}">${t.n} band</option>`).join('');$('win').value=S.win;}
+$('hts').innerHTML=[0,1,2,3].map(i=>`<label>${i?'Ant '+(i+1):'Ant 1'}<input id="h${i}" type="number" min="0" max="200" step="0.5"><span class="ph"><input type="checkbox" id="p${i}">180°</span></label>`).join('');
+function syncIn(){$('ant').value=S.ant;$('soil').value=S.soil;$('band').value=S.band;$('rad').value=S.rad;$('step').value=S.step;$('lat').value=S.lat;$('lon').value=S.lon;$('azIn').value=S.az;$('pfx').value=S.pfx;
+ $('pwr').value=S.pwr;$('mode').value=S.mode;$('rxn').value=S.rxn;S.h.forEach((v,i)=>{$('h'+i).value=v||'';$('p'+i).checked=S.ph[i]===-1;});winOpts();}
+syncIn();
+const recompute=()=>{save();if(P)run();else render();};
+$('ant').onchange=e=>{S.ant=+e.target.value;recompute();};
+$('soil').onchange=e=>{S.soil=+e.target.value;recompute();};
+for(let i=0;i<4;i++){$('h'+i).onchange=e=>{S.h[i]=Math.max(0,+e.target.value||0);recompute();};$('p'+i).onchange=e=>{S.ph[i]=e.target.checked?-1:1;recompute();};}
+$('band').onchange=e=>{S.band=+e.target.value;save();if(P&&(!PAT[S.band]||P.az.some((_,i)=>!PAT[S.band].az[i])))run();else render();};
+$('win').onchange=e=>{S.win=e.target.value;save();render();};
+$('rad').onchange=e=>{S.rad=+e.target.value;save();};$('step').onchange=e=>{S.step=+e.target.value;save();};
+$('azIn').onchange=e=>setAz(+e.target.value||0);$('pfx').onchange=e=>{S.pfx=e.target.value.replace(/[^A-Za-z0-9]/g,'').slice(0,5)||'QTH';e.target.value=S.pfx;save();};
+for(const id of ['lat','lon'])$(id).onchange=()=>{const la=+$('lat').value,lo=+$('lon').value;if(la>40&&la<52&&lo>-6&&lo<10)setQTH(la,lo,true);};
+for(const id of ['pwr','mode','rxn'])$(id).onchange=e=>{S[id]=id==='pwr'?Math.max(1,+e.target.value||100):e.target.value;save();wheels();};
+for(const id of ['date','sfi','kidx','aidx','flatW'])$(id).addEventListener('input',wheels);
+$('ovl').onchange=drawMap;$('noaa').onclick=fetchSW;
+{const d=new Date();$('date').value=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
+async function search(){const q=$('q').value.trim();if(!q)return;const g=fromGrid(q);if(g){setQTH(g[0],g[1],true);return;}
+ const m=q.match(/^\s*(-?\d+(?:\.\d+)?)[\s,;]+(-?\d+(?:\.\d+)?)\s*$/);if(m){setQTH(+m[1],+m[2],true);return;}
+ try{const j=await (await fetch('https://data.geopf.fr/geocodage/search?limit=1&q='+encodeURIComponent(q))).json();const f=j.features&&j.features[0];
+  if(f){setQTH(f.geometry.coordinates[1],f.geometry.coordinates[0],true);$('qthInfo').textContent=f.properties.label+' · '+$('qthInfo').textContent;}else $('qthInfo').textContent='Place not found.';}
+ catch(e){$('qthInfo').textContent='Search service not reachable.';}}
+$('qb').onclick=search;$('q').addEventListener('keydown',e=>{if(e.key==='Enter')search();});
+$('go').onclick=async()=>{const b=$('go');b.disabled=true;status('Fetching terrain…');
+ try{if(!(P&&P.key===keyP())&&!loadCachedProfiles())await fetchProfiles();qthInfo();map.fitBounds(L.latLng(S.lat,S.lon).toBounds(S.rad*2.9));prog(0,'Profiles loaded. Running the HFTA engine…');run();}
+ catch(e){status('Terrain fetch failed');prog(0,'Could not reach the IGN altimetry service ('+e.message+'). Check the connection and try again.');}
+ finally{b.disabled=false;}};
+$('dlPro').onclick=()=>{if(!P)return;const e=P.elev[azIdx()],az=P.az[azIdx()];let s=`meters ; ${P.lat.toFixed(6)} ${P.lon.toFixed(6)}\r\n`;
+ e.forEach((v,i)=>s+=`${P.dm[i].toFixed(1).padStart(12)}   ${v.toFixed(1)}\r\n`);const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([s],{type:'text/plain'}));
+ a.download=`${S.pfx}${String(az).padStart(3,'0')}.PRO`.slice(0,12);document.body.appendChild(a);a.click();a.remove();};
+
+/* ---------- render ---------- */
+let rq=0;function render(){if(rq)return;rq=requestAnimationFrame(()=>{rq=0;if(!TGT.length)buildTargets();
+ $('roseTitle').textContent=`Terrain gain by azimuth · ${BANDS[S.band][0]}`;const [lo,hi]=winRange();
+ $('tblTitle').textContent=`DX regions: terrain gain over flat ground, dB`;
+ drawRose();drawPat();drawProf();kpis();table();drawMap();wheels();});}
+let rs=0;window.addEventListener('resize',()=>{clearTimeout(rs);rs=setTimeout(render,150);});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',render);
+buildTargets();qthInfo();
+if(loadCachedProfiles()){qthInfo();run();}
+render();
+}
+</script>
+</body>
+</html>

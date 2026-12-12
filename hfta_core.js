@@ -9,14 +9,18 @@
 //   antType    : 1=Dipole 2=2el 3=3el 4=4el 5=5el 6=6el 7=8el
 //   phases     : array of 4 values, 1 = 0 deg, -1 = 180 deg
 //   f32        : true -> round every assignment to float32 (to mimic the Fortran REAL*4 build)
+//   opts.utdTh : UTD magnitude threshold below which diffracted rays are dropped.
+//                0.1 = HFTA/openHFTA (default). 0.01 removes the deep-shadow truncation
+//                (diffraction converges; see README), at about +45 % CPU.
 // returns Float64Array(140): pattern in dBi at 0.25..35.0 deg (0.25 deg steps)
 (function (root) {
 'use strict';
 
 function hftaCore(dgIn, hgIn, hantIn, FREQ_IN, EPSR_IN, SIG_IN, antType, diffDisable, phasesIn, f32, dbg) {
   dbg = dbg || {};
+  const UTD_THR = dbg.utdTh != null ? dbg.utdTh : 0.1;
   const r = f32 ? Math.fround : (x) => x;
-  const PI = r(3.141593), TWO_PI = r(PI * 2), UTD_TH = r(0.1), DEG2RAD = r(PI / 180), HALF_PI = r(PI / 2);
+  const PI = r(3.141593), TWO_PI = r(PI * 2), UTD_TH = r(UTD_THR), DEG2RAD = r(PI / 180), HALF_PI = r(PI / 2);
   const PI_ATN = r(3.1415927);
   const C001 = r(0.001), C01 = r(0.01), C1 = r(0.1), C0044 = r(0.0044), C05 = r(0.05);
   const nint = (x) => (x >= 0 ? Math.floor(x + 0.5) : -Math.floor(-x + 0.5));

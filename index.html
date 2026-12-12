@@ -20,7 +20,7 @@ button{min-height:40px;padding:6px 14px;border:1px solid var(--ink);background:v
 button.ghost{background:transparent;color:var(--ink);border-color:var(--line)}
 button:disabled{opacity:.45;cursor:default}
 select,input{min-height:40px;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);width:100%}
-input[type=checkbox]{width:auto;min-height:0;accent-color:var(--acc)}
+input[type=checkbox]{width:18px;height:18px;min-height:0;padding:0;margin:0;flex:none;accent-color:var(--acc)}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 label{display:block;font-size:13px;color:var(--mute)}
 .wrap{max-width:1400px;margin:0 auto;padding:0 16px}
@@ -74,6 +74,7 @@ legend{font-weight:600;font-size:14px;padding:0 6px 0 0}
    <div class="row4 hrow" id="hts"></div>
    <p class="hint">Heights above ground in metres. Up to four stacked antennas; tick 180° to feed one out of phase.</p>
    <label>Ground<select id="soil"></select></label>
+   <label style="display:flex;gap:8px;align-items:flex-start;color:var(--ink)"><input type="checkbox" id="compat" style="margin-top:4px"> <span>HFTA-compatible diffraction<br><span style="color:var(--mute)">UTD threshold 0.1, as in HFTA. Off: 0.01, which fixes HFTA's deep-shadow truncation (about 45 % slower).</span></span></label>
   </fieldset>
   <fieldset><legend>Terrain profiles</legend>
    <div class="row2"><label>Radius<select id="rad"><option value="2000">2 km</option><option value="3000">3 km</option><option value="4400" selected>4.4 km</option><option value="6000">6 km</option><option value="8000">8 km</option></select></label>
@@ -180,9 +181,11 @@ td.sel,th.sel{background:light-dark(#ff4f0014,#ff4f0022)}
 <section class="about">
  <div class="panel"><h3>Terrain engine</h3>
  <p>A JavaScript port of OpenYTWCore, the open-source reimplementation of N6BV's HFTA core (openHFTA, RioDXGroup, 0BSD). Direct and reflected rays (horizontal Fresnel coefficients), single and double edge diffraction with the Kouyoumjian–Pathak UTD coefficient, reflection–diffraction paths, λ/8 profile thinning and the 5-bin output smoothing are kept as in HFTA. On the 80 openHFTA test profiles × 6 antenna/band cases, the port matches the Fortran build to within 0.002 dB.</p>
- <p>HFTA's line-of-sight decisions are sensitive to rounding at the millimetre level, so the port deliberately runs in single precision like the original. Running it in double precision moves some angles by several dB, which shows how fragile the method is near grazing paths.</p></div>
+ <p>HFTA's line-of-sight decisions are sensitive to rounding at the millimetre level, so the port deliberately runs in single precision like the original. Running it in double precision moves some angles by several dB, which shows how fragile the method is near grazing paths.</p>
+ <p>One deliberate departure: HFTA drops every diffracted ray whose normalised UTD coefficient is below 0.1, so deep-shadow angles fall to a numerical floor (−60 dB or lower, where the converged field is about −15 to −30 dB). By default this page uses 0.01, where the diffraction sum has converged. On the 80 openHFTA test profiles, this changes terrain gain over 3–10° and 8–20° by less than 0.7 dB, but by up to 33 dB over 1–5° when that band lies under the horizon. Tick “HFTA-compatible” to get HFTA's behaviour.</p></div>
  <div class="panel"><h3>Limits</h3>
- <p>Horizontal polarisation only (HFTA's scope): no verticals. One azimuthal cut per direction (2-D), one ground type for the whole profile, no Earth curvature, terrain beyond the profile radius ignored. Antenna patterns are HFTA's built-in elevation templates; the Yagi is assumed to point along each azimuth analysed. Valid roughly 3–30 MHz.</p>
+ <p>Horizontal polarisation only (HFTA's scope): no verticals. One azimuthal cut per direction (2-D), one ground type for the whole profile, no Earth curvature, terrain beyond the profile radius ignored. Antenna patterns are HFTA's built-in elevation templates; the Yagi is assumed to point along each azimuth analysed. Valid roughly 3–30 MHz; on 80 and 60 m behind high terrain, UTD can produce spurious gain (an artefact HFTA's documentation warns about).</p>
+ <p>Diffraction is computed over one or two edges only. Behind three ridges or more, no diffracted path exists in the model and the shadow stays at the floor; terrain gain below −20 dB is therefore shown as “≤ −20” and should be read as “blocked”, not as an exact value.</p>
  <p>Takeoff-angle bands come from simple F2 hop geometry, not from the ARRL angle-of-arrival statistics HFTA uses for its figure of merit.</p></div>
  <div class="panel"><h3>Data and credits</h3>
  <p>Elevation: IGN RGE ALTI via the Géoplateforme altimetry API, loaded live (Licence Ouverte Etalab 2.0). Maps: IGN Plan, BD ORTHO, shaded relief. Source: IGN – Géoplateforme. Space weather: NOAA SWPC.</p>
@@ -202,14 +205,18 @@ td.sel,th.sel{background:light-dark(#ff4f0014,#ff4f0022)}
 //   antType    : 1=Dipole 2=2el 3=3el 4=4el 5=5el 6=6el 7=8el
 //   phases     : array of 4 values, 1 = 0 deg, -1 = 180 deg
 //   f32        : true -> round every assignment to float32 (to mimic the Fortran REAL*4 build)
+//   opts.utdTh : UTD magnitude threshold below which diffracted rays are dropped.
+//                0.1 = HFTA/openHFTA (default). 0.01 removes the deep-shadow truncation
+//                (diffraction converges; see README), at about +45 % CPU.
 // returns Float64Array(140): pattern in dBi at 0.25..35.0 deg (0.25 deg steps)
 (function (root) {
 'use strict';
 
 function hftaCore(dgIn, hgIn, hantIn, FREQ_IN, EPSR_IN, SIG_IN, antType, diffDisable, phasesIn, f32, dbg) {
   dbg = dbg || {};
+  const UTD_THR = dbg.utdTh != null ? dbg.utdTh : 0.1;
   const r = f32 ? Math.fround : (x) => x;
-  const PI = r(3.141593), TWO_PI = r(PI * 2), UTD_TH = r(0.1), DEG2RAD = r(PI / 180), HALF_PI = r(PI / 2);
+  const PI = r(3.141593), TWO_PI = r(PI * 2), UTD_TH = r(UTD_THR), DEG2RAD = r(PI / 180), HALF_PI = r(PI / 2);
   const PI_ATN = r(3.1415927);
   const C001 = r(0.001), C01 = r(0.01), C1 = r(0.1), C0044 = r(0.0044), C05 = r(0.05);
   const nint = (x) => (x >= 0 ? Math.floor(x + 0.5) : -Math.floor(-x + 0.5));
@@ -702,7 +709,7 @@ const probe=document.createElement('i');probe.style.display='none';document.body
 const css=n=>{probe.style.color=`var(${n})`;return getComputedStyle(probe).color;};
 
 /* ---------- state ---------- */
-const S={lat:45.7772,lon:3.087,ant:3,h:[15,0,0,0],ph:[1,1,1,1],soil:2,band:4,win:'dx',rad:4400,step:2,pwr:100,mode:'CW',rxn:'r',az:270,pfx:'QTH'};
+const S={lat:45.7772,lon:3.087,ant:3,h:[15,0,0,0],ph:[1,1,1,1],soil:2,band:4,win:'dx',rad:4400,step:2,pwr:100,mode:'CW',rxn:'r',az:270,pfx:'QTH',compat:false};
 try{Object.assign(S,JSON.parse(localStorage.getItem('hfta-fr')||'{}'));}catch(e){}
 const save=()=>{try{localStorage.setItem('hfta-fr',JSON.stringify(S));}catch(e){}};
 
@@ -736,7 +743,7 @@ function sectorAz(t){// up to 5 fetched azimuth indices across the sector, plus 
 const CORE=$('coreSrc').textContent;
 const WSRC=CORE+`\nlet PR=null;onmessage=e=>{const m=e.data;if(m.t==='init'){PR=m.p;return;}
  const flat=m.ai<0;const dg=PR.dg,hg=flat?PR.flat:PR.h[m.ai];
- const out=hftaCore(dg,hg,m.hant,m.f,m.epsr,m.sig,m.typ,0,m.ph,true);postMessage({id:m.id,out},[out.buffer]);};`;
+ const out=hftaCore(dg,hg,m.hant,m.f,m.epsr,m.sig,m.typ,0,m.ph,true,{utdTh:m.uth});postMessage({id:m.id,out},[out.buffer]);};`;
 const wurl=URL.createObjectURL(new Blob([WSRC],{type:'text/javascript'}));
 const NW=Math.max(1,Math.min(6,(navigator.hardwareConcurrency||4)-1));
 let pool=[],queue=[],busy=new Map(),gen=0,taskId=0;
@@ -774,7 +781,7 @@ function loadCachedProfiles(){try{const c=JSON.parse(localStorage.getItem('hfta-
 
 /* ---------- computation ---------- */
 function antMsg(){const hs=S.h.map(v=>Math.max(0,+v||0)),hant=[0,0,0,0];let j=0;for(let i=0;i<4;i++)if(hs[i]>0)hant[j++]=hs[i]*FT;
- const ph=[1,1,1,1];j=0;for(let i=0;i<4;i++)if(hs[i]>0)ph[j++]=S.ph[i];const so=SOILS[S.soil];return {hant,ph,epsr:so[1],sig:so[2],typ:S.ant};}
+ const ph=[1,1,1,1];j=0;for(let i=0;i<4;i++)if(hs[i]>0)ph[j++]=S.ph[i];const so=SOILS[S.soil];return {hant,ph,epsr:so[1],sig:so[2],typ:S.ant,uth:S.compat?0.1:0.01};}
 function run(){if(!P)return;gen++;queue=[];PAT={};initPool();
  const dg=P.dg;pool.forEach(w=>w.postMessage({t:'init',p:{dg,h:P.h,flat:P.flat}}));
  const am=antMsg();if(!am.hant[0]){status('Enter at least one antenna height');return;}
@@ -956,12 +963,13 @@ $('soil').innerHTML=SOILS.map((s,i)=>`<option value="${i}">${s[0]} · εr ${s[1]
 $('band').innerHTML=BANDS.map((b,i)=>`<option value="${i}">${b[0]} · ${b[1]} MHz</option>`).join('');
 function winOpts(){$('win').innerHTML=WINS.map(w=>`<option value="${w[0]}">${w[1]}</option>`).join('')+TG.map(t=>`<option value="${t.k}">${t.n} band</option>`).join('');$('win').value=S.win;}
 $('hts').innerHTML=[0,1,2,3].map(i=>`<label>${i?'Ant '+(i+1):'Ant 1'}<input id="h${i}" type="number" min="0" max="200" step="0.5"><span class="ph"><input type="checkbox" id="p${i}">180°</span></label>`).join('');
-function syncIn(){$('ant').value=S.ant;$('soil').value=S.soil;$('band').value=S.band;$('rad').value=S.rad;$('step').value=S.step;$('lat').value=S.lat;$('lon').value=S.lon;$('azIn').value=S.az;$('pfx').value=S.pfx;
+function syncIn(){$('compat').checked=!!S.compat;$('ant').value=S.ant;$('soil').value=S.soil;$('band').value=S.band;$('rad').value=S.rad;$('step').value=S.step;$('lat').value=S.lat;$('lon').value=S.lon;$('azIn').value=S.az;$('pfx').value=S.pfx;
  $('pwr').value=S.pwr;$('mode').value=S.mode;$('rxn').value=S.rxn;S.h.forEach((v,i)=>{$('h'+i).value=v||'';$('p'+i).checked=S.ph[i]===-1;});winOpts();}
 syncIn();
 const recompute=()=>{save();if(P)run();else render();};
 $('ant').onchange=e=>{S.ant=+e.target.value;recompute();};
 $('soil').onchange=e=>{S.soil=+e.target.value;recompute();};
+$('compat').onchange=e=>{S.compat=e.target.checked;recompute();};
 for(let i=0;i<4;i++){$('h'+i).onchange=e=>{S.h[i]=Math.max(0,+e.target.value||0);recompute();};$('p'+i).onchange=e=>{S.ph[i]=e.target.checked?-1:1;recompute();};}
 $('band').onchange=e=>{S.band=+e.target.value;save();if(P&&(!PAT[S.band]||P.az.some((_,i)=>!PAT[S.band].az[i])))run();else render();};
 $('win').onchange=e=>{S.win=e.target.value;save();render();};
